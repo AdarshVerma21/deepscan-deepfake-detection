@@ -1,0 +1,32 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# PyTorch checkpoints and logs
+*.pt
+*.pth
+*.ckpt
+runs/
+wandb/
+
+# Face crops / dataset binaries (keep folder structure via .gitkeep)
+data/ffpp_videos/*
+!data/ffpp_videos/.gitkeep
+data/ffpp_faces/*
+!data/ffpp_faces/.gitkeep
+
+# Results
+results/*
+!results/.gitkeep
+
+# IDEs
+.vscode/
+.idea/
+*.swp
