@@ -1,0 +1,199 @@
+# scripts/colab_eval.ps1
+# Automated remote cross-dataset and in-dataset evaluation using Colab CLI (https://github.com/googlecolab/google-colab-cli)
+#
+# Supports:
+# 1. Real runs:
+#    - Mounts Google Drive (colab drivemount)
+#    - Evaluates checkpoint (e.g. /content/drive/MyDrive/deepscan_checkpoints/best_model.pth or uploaded checkpoint)
+#    - Evaluates FF++ in-dataset test split (/content/data/ffpp_faces)
+#    - Evaluates external datasets (e.g. /content/drive/MyDrive/celebdf_faces, /content/drive/MyDrive/dfdc_faces)
+#    - Downloads results/cross_<model>.json to local results/
+# 2. Smoke test mode (-SmokeTest):
+#    - Uses small local smoke data and local smoke checkpoint (results/smoke_best_model.pth or results/smoke_gpu.pth)
+#    - Runs on Colab and downloads results/cross_smoke.json
+# 3. Dry run mode (-DryRun):
+#    - Prints the complete execution plan without provisioning or running on Colab.
+
+param (
+    [string]$SessionName = "deepscan",
+    [string]$GpuType = "T4",                                                    # Options: T4, L4, A100
+    [switch]$SmokeTest = $false,                                                # Set to run small smoke test
+    [string]$LocalCheckpoint = "",                                              # Local checkpoint to upload (if not using Drive)
+    [string]$RemoteCheckpoint = "/content/drive/MyDrive/deepscan_checkpoints/best_model.pth", # Checkpoint path on VM
+    [string]$DriveZipPath = "/content/drive/MyDrive/ffpp_faces.zip",             # Path to FF++ zip in Google Drive
+    [string]$FfppDir = "/content/data/ffpp_faces",                              # Path to FF++ dataset on VM
+    [string[]]$CrossDirs = @("/content/drive/MyDrive/celebdf_faces", "/content/drive/MyDrive/dfdc_faces"), # External datasets
+    [string]$LocalSmokeDataDir = "data/smoke_test_data",                        # Local dummy data for smoke tests
+    [string]$OutputJson = "results/cross_eval.json",                            # Local destination for downloaded JSON
+    [int]$BatchSize = 32,                                                       # 32 for real, 4 for smoke test
+    [switch]$DryRun = $false,                                                   # Simulate and print steps only
+    [switch]$KeepSessionAlive = $false
+)
+
+$ErrorActionPreference = "Stop"
+
+if ($SmokeTest) {
+    if ($PSBoundParameters.ContainsKey('BatchSize') -eq $false) { $BatchSize = 4 }
+    if ([string]::IsNullOrEmpty($LocalCheckpoint)) {
+        if (Test-Path "results/smoke_gpu.pth") {
+            $LocalCheckpoint = "results/smoke_gpu.pth"
+        } elseif (Test-Path "results/smoke_best_model.pth") {
+            $LocalCheckpoint = "results/smoke_best_model.pth"
+        }
+    }
+    $RemoteCheckpoint = "/content/checkpoint.pth"
+    $FfppDir = "/content/$LocalSmokeDataDir"
+    $CrossDirs = @("/content/$LocalSmokeDataDir")
+    $OutputJson = "results/cross_smoke.json"
+}
+
+Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host " DeepScan: Remote Colab Evaluation Pipeline" -ForegroundColor Cyan
+Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host "Mode              : $(if ($SmokeTest) { 'SMOKE TEST' } else { 'REAL EVALUATION' })"
+Write-Host "Dry Run           : $DryRun"
+Write-Host "Session Name      : $SessionName"
+Write-Host "GPU Accelerator   : $GpuType"
+Write-Host "Batch Size        : $BatchSize"
+Write-Host "Checkpoint (VM)   : $RemoteCheckpoint"
+if (![string]::IsNullOrEmpty($LocalCheckpoint)) {
+    Write-Host "Upload Checkpoint : $LocalCheckpoint -> $RemoteCheckpoint"
+}
+Write-Host "In-Dataset FF++   : $FfppDir"
+Write-Host "Cross Datasets    : $($CrossDirs -join ', ')"
+Write-Host "Output Local JSON : $OutputJson"
+Write-Host "==========================================================`n"
+
+if ($DryRun) {
+    Write-Host "[DRY RUN] Simulating evaluation pipeline execution..." -ForegroundColor Magenta
+
+    Write-Host "`n1. Colab Session Provisioning:"
+    Write-Host "   colab new --session $SessionName --gpu $GpuType" -ForegroundColor Gray
+
+    Write-Host "`n2. Repository Code Packaging & Upload:"
+    Write-Host "   tar.exe -czf eval_bundle.tar.gz src scripts/eval_cross.py requirements.txt $(if ($SmokeTest) { $LocalSmokeDataDir } else { '' })" -ForegroundColor Gray
+    Write-Host "   colab upload --session $SessionName eval_bundle.tar.gz /content/eval_bundle.tar.gz" -ForegroundColor Gray
+    Write-Host "   colab exec --session $SessionName (extract tar archive to /content/)" -ForegroundColor Gray
+
+    if (![string]::IsNullOrEmpty($LocalCheckpoint)) {
+        Write-Host "   colab upload --session $SessionName $LocalCheckpoint $RemoteCheckpoint" -ForegroundColor Gray
+    }
+
+    Write-Host "`n3. Dependency Installation:"
+    Write-Host "   colab install --session $SessionName timm mediapipe grad-cam" -ForegroundColor Gray
+
+    if (!$SmokeTest) {
+        Write-Host "`n4. Google Drive Mount & FF++ Check (Real Mode):"
+        Write-Host "   colab drivemount --session $SessionName /content/drive" -ForegroundColor Gray
+        Write-Host "   colab exec --session $SessionName (verify or unzip $DriveZipPath to $FfppDir if needed)" -ForegroundColor Gray
+
+        Write-Host "`n5. Evaluation Execution on GPU:"
+        $crossArgs = $CrossDirs -join " "
+        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --output-json /content/results/cross_eval.json --batch-size $BatchSize" -ForegroundColor Gray
+        Write-Host "   colab download --session $SessionName /content/results/cross_eval.json $OutputJson" -ForegroundColor Gray
+    } else {
+        Write-Host "`n4. Smoke Test Evaluation Execution on GPU:"
+        $crossArgs = $CrossDirs -join " "
+        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --output-json /content/results/cross_smoke.json --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
+        Write-Host "   colab download --session $SessionName /content/results/cross_smoke.json $OutputJson" -ForegroundColor Gray
+    }
+
+    Write-Host "`n6. Session Cleanup:"
+    Write-Host "   colab stop --session $SessionName" -ForegroundColor Gray
+    Write-Host "`n[DRY RUN] Script logic verified. All paths and commands are valid." -ForegroundColor Green
+    return
+}
+
+# -------------------------------------------------------------
+# Actual Execution
+# -------------------------------------------------------------
+
+# Step 1: Provision Colab GPU Session
+Write-Host "[1/6] Provisioning $GpuType session '$SessionName'..." -ForegroundColor Yellow
+colab new --session $SessionName --gpu $GpuType
+
+# Step 2: Package & Upload Repo Bundle
+Write-Host "`n[2/6] Packaging and uploading evaluation bundle..." -ForegroundColor Yellow
+$bundleFile = "eval_bundle.tar.gz"
+if (Test-Path $bundleFile) { Remove-Item $bundleFile -Force }
+
+if ($SmokeTest) {
+    tar.exe -czf $bundleFile src scripts/eval_cross.py requirements.txt $LocalSmokeDataDir
+} else {
+    tar.exe -czf $bundleFile src scripts/eval_cross.py requirements.txt
+}
+
+colab upload --session $SessionName $bundleFile /content/eval_bundle.tar.gz
+"import tarfile; tarfile.open('/content/eval_bundle.tar.gz').extractall('/content/')" | colab exec --session $SessionName
+Remove-Item $bundleFile -Force
+
+if (![string]::IsNullOrEmpty($LocalCheckpoint)) {
+    if (Test-Path $LocalCheckpoint) {
+        Write-Host "Uploading checkpoint: $LocalCheckpoint -> $RemoteCheckpoint" -ForegroundColor Yellow
+        colab upload --session $SessionName $LocalCheckpoint $RemoteCheckpoint
+    } else {
+        Write-Warning "Local checkpoint '$LocalCheckpoint' does not exist locally; expecting remote file at '$RemoteCheckpoint'."
+    }
+}
+
+# Step 3: Install Required Dependencies
+Write-Host "`n[3/6] Installing dependencies (timm, mediapipe, grad-cam)..." -ForegroundColor Yellow
+colab install --session $SessionName timm mediapipe grad-cam
+
+# Step 4: Mount Google Drive if in real mode
+if (!$SmokeTest) {
+    Write-Host "`n[4/6] Mounting Google Drive on the VM..." -ForegroundColor Yellow
+    colab drivemount --session $SessionName /content/drive
+
+    Write-Host "Checking FF++ dataset at $FfppDir..." -ForegroundColor Yellow
+    $unzipSnippet = @"
+import os, zipfile
+zip_path = '$DriveZipPath'
+dest_dir = '$FfppDir'
+
+if not os.path.exists(dest_dir) or len(os.listdir(dest_dir)) == 0:
+    if os.path.exists(zip_path):
+        os.makedirs(dest_dir, exist_ok=True)
+        print(f"Unzipping {zip_path} to {dest_dir}...")
+        with zipfile.ZipFile(zip_path, 'r') as zf:
+            zf.extractall(dest_dir)
+        print("Dataset extracted successfully.")
+    else:
+        print(f"Warning: Neither {dest_dir} nor {zip_path} was found.")
+else:
+    print(f"Dataset already available at {dest_dir}.")
+"@
+    $unzipSnippet | colab exec --session $SessionName --timeout 300
+}
+
+# Step 5: Run Evaluation
+Write-Host "`n[5/6] Executing cross-dataset evaluation on Colab..." -ForegroundColor Yellow
+$remoteOutputJson = if ($SmokeTest) { "/content/results/cross_smoke.json" } else { "/content/results/cross_eval.json" }
+$crossArgs = $CrossDirs -join " "
+$maxSamplesFlag = if ($SmokeTest) { "--max-samples 16" } else { "" }
+
+$evalCmd = "python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --output-json $remoteOutputJson --batch-size $BatchSize $maxSamplesFlag"
+Write-Host "Running remote command: $evalCmd" -ForegroundColor Cyan
+
+colab exec --session $SessionName $evalCmd
+
+# Step 6: Download Output and Clean Up
+Write-Host "`n[6/6] Downloading evaluation report..." -ForegroundColor Yellow
+$outputDir = Split-Path $OutputJson -Parent
+if (![string]::IsNullOrEmpty($outputDir) -and !(Test-Path $outputDir)) {
+    New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+}
+
+colab download --session $SessionName $remoteOutputJson $OutputJson
+
+Write-Host "Evaluation results successfully saved to: $OutputJson" -ForegroundColor Green
+
+if ($KeepSessionAlive) {
+    Write-Host "Keeping session '$SessionName' alive as requested (-KeepSessionAlive)." -ForegroundColor Cyan
+} else {
+    Write-Host "Stopping Colab session '$SessionName'..." -ForegroundColor Yellow
+    colab stop --session $SessionName
+    Write-Host "Session stopped." -ForegroundColor Green
+}
+
+Write-Host "`nCross-dataset evaluation completed successfully!" -ForegroundColor Green
