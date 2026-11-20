@@ -23,6 +23,8 @@ data/ffpp_faces/*
 !data/ffpp_faces/.gitkeep
 data/sample_videos/*
 !data/sample_videos/.gitkeep
+data/smoke_test_data/*
+!data/smoke_test_data/.gitkeep
 data/models/*
 !data/models/.gitkeep
 *.tflite
