@@ -21,6 +21,11 @@ data/ffpp_videos/*
 !data/ffpp_videos/.gitkeep
 data/ffpp_faces/*
 !data/ffpp_faces/.gitkeep
+data/sample_videos/*
+!data/sample_videos/.gitkeep
+data/models/*
+!data/models/.gitkeep
+*.tflite
 
 # Results
 results/*

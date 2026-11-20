@@ -2,9 +2,9 @@
 """
 scripts/extract_faces.py
 
-Extracts face crops from FaceForensics++ (FF++) videos using MediaPipe Face Detection.
+Extracts face crops from FaceForensics++ (FF++) videos using MediaPipe.
 - Samples every N-th frame (default: 10th frame)
-- Detects faces with MediaPipe
+- Detects faces with current MediaPipe Tasks FaceDetector API (with legacy solutions fallback)
 - Crops with a 30% margin around the detected bounding box
 - Saves crops to data/ffpp_faces/{real,fake}/<video>_<frame>.jpg
 """
@@ -12,6 +12,7 @@ Extracts face crops from FaceForensics++ (FF++) videos using MediaPipe Face Dete
 import argparse
 import os
 import sys
+import urllib.request
 from pathlib import Path
 from typing import List, Tuple, Optional
 import cv2
@@ -19,6 +20,7 @@ import mediapipe as mp
 from tqdm import tqdm
 
 SUPPORTED_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
+DEFAULT_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite"
 
 
 def parse_args():
@@ -68,11 +70,10 @@ def parse_args():
         help="Minimum face detection confidence for MediaPipe (default: 0.50).",
     )
     parser.add_argument(
-        "--model_selection",
-        type=int,
-        default=0,
-        choices=[0, 1],
-        help="MediaPipe model selection: 0 for close-range (<2m), 1 for full-range (<=5m).",
+        "--model_path",
+        type=str,
+        default="data/models/blaze_face_short_range.tflite",
+        help="Path to BlazeFace tflite model for MediaPipe Tasks API.",
     )
     parser.add_argument(
         "--max_videos",
@@ -83,6 +84,89 @@ def parse_args():
     return parser.parse_args()
 
 
+class FaceDetector:
+    """
+    Unified face detector supporting both modern MediaPipe Tasks API
+    (mediapipe.tasks.vision.FaceDetector) and legacy mediapipe.solutions.
+    """
+
+    def __init__(self, min_confidence: float = 0.5, model_path: Optional[str] = None):
+        self.min_confidence = min_confidence
+        self.use_tasks_api = False
+        self.detector = None
+
+        # Check for modern MediaPipe Tasks API
+        if hasattr(mp, "tasks") and hasattr(mp.tasks, "vision"):
+            self.use_tasks_api = True
+            model_file = Path(model_path or "data/models/blaze_face_short_range.tflite")
+            if not model_file.exists():
+                model_file.parent.mkdir(parents=True, exist_ok=True)
+                print(f"[Info] Downloading MediaPipe Face Detector model to {model_file}...")
+                urllib.request.urlretrieve(DEFAULT_MODEL_URL, str(model_file))
+
+            from mediapipe.tasks import python
+            from mediapipe.tasks.python import vision
+
+            base_options = python.BaseOptions(model_asset_path=str(model_file))
+            options = vision.FaceDetectorOptions(
+                base_options=base_options,
+                min_detection_confidence=self.min_confidence,
+            )
+            self.detector = vision.FaceDetector.create_from_options(options)
+        elif hasattr(mp, "solutions") and hasattr(mp.solutions, "face_detection"):
+            # Legacy mediapipe.solutions fallback
+            self.detector = mp.solutions.face_detection.FaceDetection(
+                model_selection=0,
+                min_detection_confidence=self.min_confidence,
+            )
+        else:
+            raise RuntimeError(
+                "Neither MediaPipe Tasks API nor legacy mp.solutions found in mediapipe installation."
+            )
+
+    def detect_best_face(self, frame_bgr) -> Optional[Tuple[int, int, int, int]]:
+        """
+        Detects faces in BGR frame and returns the bounding box of the primary
+        (largest) face in pixel coordinates: (xmin, ymin, width, height).
+        """
+        h_frame, w_frame = frame_bgr.shape[:2]
+        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+
+        if self.use_tasks_api:
+            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
+            result = self.detector.detect(mp_image)
+            if not result.detections:
+                return None
+
+            # Pick detection with largest bounding box area
+            best = max(
+                result.detections,
+                key=lambda d: d.bounding_box.width * d.bounding_box.height,
+            )
+            b = best.bounding_box
+            return int(b.origin_x), int(b.origin_y), int(b.width), int(b.height)
+        else:
+            result = self.detector.process(frame_rgb)
+            if not result.detections:
+                return None
+
+            best = max(
+                result.detections,
+                key=lambda d: d.location_data.relative_bounding_box.width
+                * d.location_data.relative_bounding_box.height,
+            )
+            rel_box = best.location_data.relative_bounding_box
+            xmin = int(rel_box.xmin * w_frame)
+            ymin = int(rel_box.ymin * h_frame)
+            w = int(rel_box.width * w_frame)
+            h = int(rel_box.height * h_frame)
+            return xmin, ymin, w, h
+
+    def close(self):
+        if hasattr(self.detector, "close"):
+            self.detector.close()
+
+
 def classify_video_path(path: Path) -> Optional[str]:
     """
     Infers whether a video path belongs to 'real' or 'fake' based on path components.
@@ -90,8 +174,12 @@ def classify_video_path(path: Path) -> Optional[str]:
     """
     path_lower = str(path).lower()
 
-    # Explicit labels
-    if "original_sequences" in path_lower or "youtube" in path_lower or "/real/" in path_lower or "\\real\\" in path_lower:
+    if (
+        "original_sequences" in path_lower
+        or "youtube" in path_lower
+        or "/real/" in path_lower
+        or "\\real\\" in path_lower
+    ):
         return "real"
     if (
         "manipulated_sequences" in path_lower
@@ -113,9 +201,7 @@ def collect_videos(
     real_dir: Optional[str],
     fake_dir: Optional[str],
 ) -> Tuple[List[Path], List[Path]]:
-    """
-    Collects real and fake video paths from directories.
-    """
+    """Collects real and fake video paths from directories."""
     real_videos: List[Path] = []
     fake_videos: List[Path] = []
 
@@ -151,32 +237,18 @@ def collect_videos(
 
 def crop_face_with_margin(
     frame,
-    relative_bbox,
+    box: Tuple[int, int, int, int],
     margin: float = 0.30,
 ) -> Optional[any]:
     """
-    Crops face from frame with a specified margin expansion.
-    
-    Args:
-        frame: OpenCV BGR image (H, W, C).
-        relative_bbox: MediaPipe relative bounding box with xmin, ymin, width, height in [0, 1].
-        margin: Fractional margin around detected face (default 0.30 = 30%).
-    
-    Returns:
-        Cropped BGR image or None if crop dimensions are invalid.
+    Crops face from frame with a 30% margin around the detected box.
     """
     h_orig, w_orig = frame.shape[:2]
-
-    # MediaPipe relative bounding box coordinates
-    xmin = int(relative_bbox.xmin * w_orig)
-    ymin = int(relative_bbox.ymin * h_orig)
-    box_w = int(relative_bbox.width * w_orig)
-    box_h = int(relative_bbox.height * h_orig)
+    xmin, ymin, box_w, box_h = box
 
     if box_w <= 0 or box_h <= 0:
         return None
 
-    # Calculate 30% margin padding
     pad_w = int(box_w * margin)
     pad_h = int(box_h * margin)
 
@@ -199,16 +271,13 @@ def process_video(
     video_path: Path,
     label: str,
     output_dir: Path,
-    detector,
+    detector: FaceDetector,
     step: int = 10,
     margin: float = 0.30,
 ) -> int:
     """
     Processes a single video: samples every N-th frame, detects faces,
     crops with margin, and saves as data/ffpp_faces/{real,fake}/<video>_<frame>.jpg.
-    
-    Returns:
-        Number of face crops successfully saved.
     """
     video_name = video_path.stem
     save_folder = output_dir / label
@@ -228,26 +297,10 @@ def process_video(
             break
 
         if frame_idx % step == 0:
-            # Convert BGR to RGB for MediaPipe face detection
-            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            results = detector.process(frame_rgb)
-
-            if results.detections:
-                # Pick the detection with the largest area to avoid small background faces
-                best_detection = max(
-                    results.detections,
-                    key=lambda d: d.location_data.relative_bounding_box.width
-                    * d.location_data.relative_bounding_box.height,
-                )
-
-                face_crop = crop_face_with_margin(
-                    frame=frame,
-                    relative_bbox=best_detection.location_data.relative_bounding_box,
-                    margin=margin,
-                )
-
+            face_box = detector.detect_best_face(frame)
+            if face_box is not None:
+                face_crop = crop_face_with_margin(frame, face_box, margin=margin)
                 if face_crop is not None:
-                    # Save as <video>_<frame>.jpg (e.g., 001_0010.jpg)
                     out_filename = f"{video_name}_{frame_idx:04d}.jpg"
                     out_path = save_folder / out_filename
                     cv2.imwrite(str(out_path), face_crop)
@@ -289,19 +342,18 @@ def main():
         print("  - Or pass --real_dir <path> and --fake_dir <path> explicitly.")
         return
 
-    # Initialize MediaPipe Face Detection
-    mp_face_detection = mp.solutions.face_detection
-    with mp_face_detection.FaceDetection(
-        model_selection=args.model_selection,
-        min_detection_confidence=args.min_confidence,
-    ) as detector:
-        total_crops = 0
+    # Initialize FaceDetector (Modern Tasks API or fallback)
+    detector = FaceDetector(
+        min_confidence=args.min_confidence,
+        model_path=args.model_path,
+    )
 
-        # Process Real Videos
+    total_crops = 0
+    try:
         if real_videos:
             print("\nProcessing REAL videos...")
             for v_path in tqdm(real_videos, desc="Real Videos"):
-                total_crops += process_video(
+                saved = process_video(
                     video_path=v_path,
                     label="real",
                     output_dir=output_dir,
@@ -309,12 +361,12 @@ def main():
                     step=args.step,
                     margin=args.margin,
                 )
+                total_crops += saved
 
-        # Process Fake Videos
         if fake_videos:
             print("\nProcessing FAKE videos...")
             for v_path in tqdm(fake_videos, desc="Fake Videos"):
-                total_crops += process_video(
+                saved = process_video(
                     video_path=v_path,
                     label="fake",
                     output_dir=output_dir,
@@ -322,6 +374,9 @@ def main():
                     step=args.step,
                     margin=args.margin,
                 )
+                total_crops += saved
+    finally:
+        detector.close()
 
     print("\n" + "=" * 60)
     print(f"Extraction completed! Total face crops saved: {total_crops}")
