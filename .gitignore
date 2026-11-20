@@ -28,6 +28,8 @@ data/smoke_test_data/*
 data/models/*
 !data/models/.gitkeep
 *.tflite
+*.zip
+repo_bundle.tar.gz
 
 # Results
 results/*

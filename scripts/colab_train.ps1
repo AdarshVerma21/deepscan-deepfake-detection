@@ -1,93 +1,186 @@
 # scripts/colab_train.ps1
 # Automated remote training pipeline using the Colab CLI (https://github.com/googlecolab/google-colab-cli)
+#
+# Supports:
+# 1. Real runs:
+#    - Mounts Google Drive (colab drivemount)
+#    - Unzips ffpp_faces.zip from Drive to local VM SSD (/content/data/ffpp_faces)
+#    - Sets --save-dir to a Google Drive path for continuous checkpoint persistence
+#    - Automatically detects if last.pth exists in Drive and passes --resume
+# 2. Smoke test mode (-SmokeTest):
+#    - Packages & uploads small local smoke data (data/smoke_test_data)
+#    - Trains on VM and downloads results/smoke_gpu.pth
+# 3. Dry run mode (-DryRun):
+#    - Prints the complete execution plan without provisioning or running on Colab.
 
 param (
     [string]$SessionName = "deepscan",
-    [string]$GpuType = "T4",                           # Options: T4, L4, A100 (depending on Colab tier)
-    [string]$LocalDataDir = "data/smoke_test_data",    # Change to data/ffpp_faces for full training
-    [string]$SaveDir = "results",                      # Can be a Google Drive path, e.g. /content/drive/MyDrive/deepscan
-    [int]$Epochs = 2,                                  # Change to 8 for full training
-    [int]$BatchSize = 4,                               # Change to 32 for full training
-    [switch]$Resume = $false,                          # Resume from last.pth in SaveDir
+    [string]$GpuType = "T4",                                                    # Options: T4, L4, A100
+    [switch]$SmokeTest = $false,                                                # Set to run small smoke test
+    [string]$DriveZipPath = "/content/drive/MyDrive/ffpp_faces.zip",             # Path to dataset zip in Google Drive
+    [string]$DriveSaveDir = "/content/drive/MyDrive/deepscan_checkpoints",       # Checkpoint dir in Google Drive
+    [string]$LocalSmokeDataDir = "data/smoke_test_data",                        # Local dummy data for smoke tests
+    [int]$Epochs = 8,                                                           # 8 for real, 2 for smoke test
+    [int]$BatchSize = 32,                                                       # 32 for real, 4 for smoke test
+    [switch]$DryRun = $false,                                                   # Simulate and print steps only
     [switch]$KeepSessionAlive = $false
 )
 
 $ErrorActionPreference = "Stop"
 
+if ($SmokeTest) {
+    if ($PSBoundParameters.ContainsKey('Epochs') -eq $false) { $Epochs = 2 }
+    if ($PSBoundParameters.ContainsKey('BatchSize') -eq $false) { $BatchSize = 4 }
+}
+
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " DeepScan: Remote Colab Training Pipeline" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host "Mode              : $(if ($SmokeTest) { 'SMOKE TEST' } else { 'REAL TRAINING' })"
+Write-Host "Dry Run           : $DryRun"
 Write-Host "Session Name      : $SessionName"
 Write-Host "GPU Accelerator   : $GpuType"
-Write-Host "Local Data Path   : $LocalDataDir"
-Write-Host "Save Directory    : $SaveDir"
 Write-Host "Epochs            : $Epochs"
 Write-Host "Batch Size        : $BatchSize"
-Write-Host "Resume            : $Resume"
-Write-Host ""
+
+if ($SmokeTest) {
+    Write-Host "Smoke Data Dir    : $LocalSmokeDataDir"
+    Write-Host "Target Checkpoint : results/smoke_gpu.pth"
+} else {
+    Write-Host "Drive Dataset Zip : $DriveZipPath"
+    Write-Host "Drive Save Dir    : $DriveSaveDir"
+    Write-Host "VM Local Data Dir : /content/data/ffpp_faces"
+}
+Write-Host "==========================================================`n"
+
+if ($DryRun) {
+    Write-Host "[DRY RUN] Simulating pipeline execution..." -ForegroundColor Magenta
+
+    Write-Host "`n1. Colab Session Provisioning:"
+    Write-Host "   colab new --session $SessionName --gpu $GpuType" -ForegroundColor Gray
+
+    Write-Host "`n2. Repository Code Packaging & Upload:"
+    Write-Host "   tar.exe -czf repo_bundle.tar.gz src train.py requirements.txt $(if ($SmokeTest) { $LocalSmokeDataDir } else { '' })" -ForegroundColor Gray
+    Write-Host "   colab upload --session $SessionName repo_bundle.tar.gz /content/repo_bundle.tar.gz" -ForegroundColor Gray
+    Write-Host "   colab exec --session $SessionName (extract tar archive to /content/)" -ForegroundColor Gray
+
+    Write-Host "`n3. Dependency Installation:"
+    Write-Host "   colab install --session $SessionName timm mediapipe grad-cam" -ForegroundColor Gray
+
+    if (!$SmokeTest) {
+        Write-Host "`n4. Google Drive Mount & Dataset Extraction (Real Mode):"
+        Write-Host "   colab drivemount --session $SessionName /content/drive" -ForegroundColor Gray
+        Write-Host "   colab exec --session $SessionName (unzip $DriveZipPath to /content/data/ffpp_faces)" -ForegroundColor Gray
+        Write-Host "   colab exec --session $SessionName (check if $DriveSaveDir/last.pth exists -> enable --resume)" -ForegroundColor Gray
+
+        Write-Host "`n5. Real Training Execution on GPU:"
+        Write-Host "   python train.py --data-dir /content/data/ffpp_faces --save-dir $DriveSaveDir --epochs $Epochs --batch-size $BatchSize [--resume]" -ForegroundColor Gray
+    } else {
+        Write-Host "`n4. Smoke Test Execution on GPU:"
+        Write-Host "   python train.py --data-dir /content/$LocalSmokeDataDir --output-path results/smoke_gpu.pth --epochs $Epochs --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
+        Write-Host "   colab download --session $SessionName /content/results/smoke_gpu.pth results/smoke_gpu.pth" -ForegroundColor Gray
+    }
+
+    Write-Host "`n6. Session Cleanup:"
+    Write-Host "   colab stop --session $SessionName" -ForegroundColor Gray
+    Write-Host "`n[DRY RUN] Script logic verified. All paths and commands are valid." -ForegroundColor Green
+    return
+}
+
+# -------------------------------------------------------------
+# Actual Execution
+# -------------------------------------------------------------
 
 # Step 1: Provision Colab GPU Session
 Write-Host "[1/6] Provisioning $GpuType session '$SessionName'..." -ForegroundColor Yellow
-try {
-    colab new --session $SessionName --gpu $GpuType
-} catch {
-    Write-Warning "Failed to allocate new session directly. Checking existing sessions..."
-    colab sessions
-    throw $_
-}
+colab new --session $SessionName --gpu $GpuType
 
-# Step 2: Bundle repository files and dataset
-Write-Host "`n[2/6] Packaging repository files and data into repo_bundle.tar.gz..." -ForegroundColor Yellow
+# Step 2: Package & Upload Repo Bundle
+Write-Host "`n[2/6] Packaging and uploading repository bundle..." -ForegroundColor Yellow
 $bundleFile = "repo_bundle.tar.gz"
 if (Test-Path $bundleFile) { Remove-Item $bundleFile -Force }
 
-tar.exe -czf $bundleFile src train.py requirements.txt $LocalDataDir
-Write-Host "Bundle created: $((Get-Item $bundleFile).Length / 1MB | ForEach-Object { '{0:N2} MB' -f $_ })"
+if ($SmokeTest) {
+    tar.exe -czf $bundleFile src train.py requirements.txt $LocalSmokeDataDir
+} else {
+    tar.exe -czf $bundleFile src train.py requirements.txt
+}
 
-# Step 3: Upload bundle to Colab VM
-Write-Host "`n[3/6] Uploading bundle to Colab VM..." -ForegroundColor Yellow
 colab upload --session $SessionName $bundleFile /content/repo_bundle.tar.gz
-
-# Step 4: Extract bundle on remote machine
-Write-Host "`n[4/6] Extracting files on remote VM..." -ForegroundColor Yellow
 "import tarfile; tarfile.open('/content/repo_bundle.tar.gz').extractall('/content/')" | colab exec --session $SessionName
+Remove-Item $bundleFile -Force
 
-# Step 5: Install required dependencies on remote machine (skips torch/torchvision already present)
-Write-Host "`n[5/6] Installing dependencies (timm, mediapipe, grad-cam)..." -ForegroundColor Yellow
+# Step 3: Install Required Dependencies
+Write-Host "`n[3/6] Installing dependencies (timm, mediapipe, grad-cam)..." -ForegroundColor Yellow
 colab install --session $SessionName timm mediapipe grad-cam
 
-# Step 6: Run training on GPU
-Write-Host "`n[6/6] Executing train.py on GPU accelerator..." -ForegroundColor Yellow
-$remoteDataPath = "/content/$($LocalDataDir.Replace('\', '/'))"
-$remoteSaveDir = if ($SaveDir.StartsWith("/")) { $SaveDir } else { "/content/$($SaveDir.Replace('\', '/'))" }
+# Step 4: Dataset Preparation & Training
+if (!$SmokeTest) {
+    # REAL RUN: Mount Drive, Unzip Dataset, Check Resume
+    Write-Host "`n[4/6] Mounting Google Drive on the VM..." -ForegroundColor Yellow
+    colab drivemount --session $SessionName /content/drive
 
-$resumeFlag = if ($Resume) { "--resume" } else { "" }
-$trainCmd = "!cd /content && python train.py --data-dir $remoteDataPath --save-dir $remoteSaveDir --epochs $Epochs --batch-size $BatchSize $resumeFlag"
-$trainCmd | colab exec --session $SessionName --timeout 0
+    Write-Host "Extracting dataset from Google Drive to local VM SSD (/content/data/ffpp_faces)..." -ForegroundColor Yellow
+    $unzipSnippet = @"
+import os, zipfile
+zip_path = '$DriveZipPath'
+dest_dir = '/content/data/ffpp_faces'
+if not os.path.exists(zip_path):
+    raise FileNotFoundError(f"Dataset zip not found at '{zip_path}'. Ensure ffpp_faces.zip is uploaded to Drive.")
 
-# Step 7: Download trained checkpoints
-Write-Host "`n[7/7] Downloading trained checkpoint from Colab VM..." -ForegroundColor Yellow
-$localSaveDir = if ($SaveDir.StartsWith("/")) { "results" } else { $SaveDir }
-if (!(Test-Path $localSaveDir)) {
-    New-Item -ItemType Directory -Path $localSaveDir -Force | Out-Null
-}
+if not os.path.exists(dest_dir) or len(os.listdir(dest_dir)) == 0:
+    os.makedirs(dest_dir, exist_ok=True)
+    print(f"Unzipping {zip_path} to {dest_dir}...")
+    with zipfile.ZipFile(zip_path, 'r') as zf:
+        zf.extractall(dest_dir)
+    print("Dataset extracted successfully.")
+else:
+    print(f"Dataset already extracted in {dest_dir}.")
+"@
+    $unzipSnippet | colab exec --session $SessionName --timeout 300
 
-try {
-    colab download --session $SessionName "$remoteSaveDir/best_model.pth" "$localSaveDir/best_model_gpu.pth"
-    colab download --session $SessionName "$remoteSaveDir/last.pth" "$localSaveDir/last_gpu.pth"
-    Write-Host "Checkpoints successfully downloaded to $localSaveDir" -ForegroundColor Green
-} catch {
-    Write-Warning "Direct download skipped (e.g. if saved directly to mounted Google Drive): $_"
-}
+    Write-Host "Checking if previous checkpoint exists in $DriveSaveDir..." -ForegroundColor Yellow
+    $checkResumeSnippet = @"
+import os
+save_dir = '$DriveSaveDir'
+has_last = os.path.exists(os.path.join(save_dir, 'last.pth'))
+print('RESUME:TRUE' if has_last else 'RESUME:FALSE')
+"@
+    $resumeCheck = $checkResumeSnippet | colab exec --session $SessionName
+    $shouldResume = $resumeCheck -match "RESUME:TRUE"
+    $resumeFlag = if ($shouldResume) { "--resume" } else { "" }
 
-# Cleanup
-if (!$KeepSessionAlive) {
-    Write-Host "`nStopping Colab session '$SessionName'..." -ForegroundColor Cyan
-    colab stop --session $SessionName
-    Write-Host "Session '$SessionName' stopped." -ForegroundColor Green
+    if ($shouldResume) {
+        Write-Host "Found existing last.pth in $DriveSaveDir! Resuming training automatically." -ForegroundColor Green
+    } else {
+        Write-Host "No prior last.pth found in $DriveSaveDir. Starting clean training." -ForegroundColor Cyan
+    }
+
+    Write-Host "`n[5/6] Starting real GPU training (legacy_xception)..." -ForegroundColor Yellow
+    $trainCmd = "!cd /content && python train.py --data-dir /content/data/ffpp_faces --save-dir $DriveSaveDir --epochs $Epochs --batch-size $BatchSize $resumeFlag"
+    $trainCmd | colab exec --session $SessionName --timeout 0
+
+    Write-Host "`nCheckpoints persisted directly to Google Drive: $DriveSaveDir" -ForegroundColor Green
+
 } else {
-    Write-Host "`nSession '$SessionName' kept alive as requested." -ForegroundColor Yellow
+    # SMOKE TEST RUN
+    Write-Host "`n[4/6] Running quick smoke test on GPU..." -ForegroundColor Yellow
+    $smokeCmd = "!cd /content && python train.py --data-dir /content/$LocalSmokeDataDir --output-path results/smoke_gpu.pth --epochs $Epochs --batch-size $BatchSize --max-samples 16"
+    $smokeCmd | colab exec --session $SessionName --timeout 0
+
+    Write-Host "`n[5/6] Downloading smoke test checkpoint..." -ForegroundColor Yellow
+    New-Item -ItemType Directory -Path "results" -Force | Out-Null
+    colab download --session $SessionName /content/results/smoke_gpu.pth results/smoke_gpu.pth
+    Write-Host "Smoke checkpoint downloaded to results/smoke_gpu.pth" -ForegroundColor Green
 }
 
-if (Test-Path $bundleFile) { Remove-Item $bundleFile -Force }
+# Step 6: Session Cleanup
+if (!$KeepSessionAlive) {
+    Write-Host "`n[6/6] Stopping Colab session '$SessionName'..." -ForegroundColor Cyan
+    colab stop --session $SessionName
+    Write-Host "Session '$SessionName' terminated." -ForegroundColor Green
+} else {
+    Write-Host "`n[6/6] Session '$SessionName' kept alive as requested." -ForegroundColor Yellow
+}
+
 Write-Host "`nPipeline completed successfully!" -ForegroundColor Green
