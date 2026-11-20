@@ -10,6 +10,7 @@ Unit tests for DeepFakeDataset and make_split():
   (3) Pixel values are normalized to [-1, 1].
 """
 
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -23,7 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.data.dataset import make_split, DeepFakeDataset, parse_video_id
+from src.data.dataset import make_split, make_official_split, DeepFakeDataset, parse_video_id
 
 
 class TestDatasetAndSplitting(unittest.TestCase):
@@ -173,6 +174,62 @@ class TestDatasetAndSplitting(unittest.TestCase):
         print("[OK] Assertion (3) PASSED: Pixel values are strictly normalized to [-1, 1].")
         print("\nAll assertions verified successfully!")
         print("=" * 65)
+
+    def test_make_official_split(self):
+        print("\n" + "=" * 65)
+        print(" Running test_make_official_split")
+        print("=" * 65)
+        splits_dir = self.data_dir / "splits"
+        splits_dir.mkdir(parents=True, exist_ok=True)
+
+        # Write dummy official splits
+        with open(splits_dir / "train.json", "w") as f:
+            json.dump([["100", "200"], ["300", "400"]], f)
+        with open(splits_dir / "val.json", "w") as f:
+            json.dump([["500", "600"]], f)
+        with open(splits_dir / "test.json", "w") as f:
+            json.dump([["700", "800"]], f)
+
+        # Create dummy crops following official FF++ naming format
+        # Real crops: real_<video>_<frame:05d>.jpg
+        dummy_img = Image.fromarray(np.random.randint(0, 256, (120, 120, 3), dtype=np.uint8))
+        dummy_img.save(self.real_dir / "real_100_00010.jpg")
+        dummy_img.save(self.real_dir / "real_500_00010.jpg")
+        dummy_img.save(self.real_dir / "real_700_00010.jpg")
+
+        # Fake crops: <method>_<id1>_<id2>_<frame:05d>.jpg
+        dummy_img.save(self.fake_dir / "Deepfakes_100_200_00010.jpg")
+        dummy_img.save(self.fake_dir / "Face2Face_500_600_00010.jpg")
+        dummy_img.save(self.fake_dir / "NeuralTextures_800_700_00010.jpg")
+
+        train_ds, val_ds, test_ds = make_official_split(
+            data_dir=self.data_dir,
+            splits_dir=splits_dir,
+            image_size=299,
+        )
+
+        train_vids = set(train_ds.get_video_ids())
+        val_vids = set(val_ds.get_video_ids())
+        test_vids = set(test_ds.get_video_ids())
+
+        print("Official split distribution:")
+        print("  Train vids:", sorted(list(train_vids)))
+        print("  Val vids:  ", sorted(list(val_vids)))
+        print("  Test vids: ", sorted(list(test_vids)))
+
+        # Assert correct video_id format (method + video name)
+        self.assertIn("real_100", train_vids)
+        self.assertIn("Deepfakes_100_200", train_vids)
+        self.assertIn("real_500", val_vids)
+        self.assertIn("Face2Face_500_600", val_vids)
+        self.assertIn("real_700", test_vids)
+        self.assertIn("NeuralTextures_800_700", test_vids)
+
+        # Assert zero split leakage
+        self.assertEqual(len(train_vids.intersection(val_vids)), 0)
+        self.assertEqual(len(train_vids.intersection(test_vids)), 0)
+        self.assertEqual(len(val_vids.intersection(test_vids)), 0)
+        print("[OK] Official split mapping and zero-leakage verified successfully.")
 
 
 if __name__ == "__main__":

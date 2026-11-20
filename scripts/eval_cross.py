@@ -29,6 +29,7 @@ if str(REPO_ROOT) not in sys.path:
 from src.data.dataset import (
     DeepFakeDataset,
     make_split,
+    make_official_split,
     get_transforms,
     parse_video_id,
     LABEL_MAP,
@@ -81,6 +82,13 @@ def parse_args():
         type=int,
         default=0 if os.name == "nt" else 2,
         help="DataLoader worker count (default: 0 on Windows, 2 on Linux).",
+    )
+    parser.add_argument(
+        "--splits-dir",
+        "--splits_dir",
+        type=str,
+        default="data/splits",
+        help="Path to directory containing official split JSON files (default: data/splits).",
     )
     parser.add_argument(
         "--seed",
@@ -204,18 +212,35 @@ def main():
 
     all_eval_results: Dict[str, dict] = {}
 
-    # 2. In-Dataset Evaluation: FF++ Test Split from make_split()
+    # 2. In-Dataset Evaluation: FF++ Test Split (Official if available, else random make_split)
     ffpp_path = Path(args.ffpp_dir)
+    splits_dir = Path(args.splits_dir)
+    has_official_splits = (
+        splits_dir.exists()
+        and (splits_dir / "train.json").exists()
+        and (splits_dir / "val.json").exists()
+        and (splits_dir / "test.json").exists()
+    )
+
     if ffpp_path.exists() and any((ffpp_path / c).exists() for c in ["real", "fake"]):
         print(f"\n[1] Evaluating In-Dataset: FF++ Test Split from {ffpp_path}...")
-        _, _, ffpp_test_ds = make_split(
-            data_dir=ffpp_path,
-            train_ratio=0.70,
-            val_ratio=0.15,
-            test_ratio=0.15,
-            seed=args.seed,
-            image_size=299,
-        )
+        if has_official_splits:
+            print(f"  Using official FaceForensics++ test split from '{splits_dir}'...")
+            _, _, ffpp_test_ds = make_official_split(
+                data_dir=ffpp_path,
+                splits_dir=splits_dir,
+                image_size=299,
+            )
+        else:
+            print("  Official splits not found. Falling back to random make_split()...")
+            _, _, ffpp_test_ds = make_split(
+                data_dir=ffpp_path,
+                train_ratio=0.70,
+                val_ratio=0.15,
+                test_ratio=0.15,
+                seed=args.seed,
+                image_size=299,
+            )
 
         if args.max_samples is not None:
             ffpp_test_ds.samples = ffpp_test_ds.samples[:args.max_samples]

@@ -25,7 +25,7 @@ from torch.utils.data import DataLoader
 import timm
 from tqdm import tqdm
 
-from src.data.dataset import make_split, create_dataloaders
+from src.data.dataset import make_split, make_official_split, create_dataloaders
 from src.eval.metrics import evaluate_loader, report
 
 
@@ -101,6 +101,13 @@ def parse_args():
         type=int,
         default=0 if os.name == "nt" else 2,
         help="Number of DataLoader workers (default: 0 on Windows, 2 on Linux).",
+    )
+    parser.add_argument(
+        "--splits-dir",
+        "--splits_dir",
+        type=str,
+        default="data/splits",
+        help="Path to directory containing official split JSON files (default: data/splits).",
     )
     parser.add_argument(
         "--seed",
@@ -198,15 +205,32 @@ def main():
     if args.max_samples:
         print(f"Max Samples (Smoke)  : {args.max_samples}")
 
-    # 1. Prepare Datasets with make_split (video-partitioned 70/15/15)
-    train_ds, val_ds, test_ds = make_split(
-        data_dir=args.data_dir,
-        train_ratio=0.70,
-        val_ratio=0.15,
-        test_ratio=0.15,
-        seed=args.seed,
-        image_size=299,
+    # 1. Prepare Datasets (Official FF++ split if JSONs exist, else random fallback)
+    splits_dir = Path(args.splits_dir)
+    has_official_splits = (
+        splits_dir.exists()
+        and (splits_dir / "train.json").exists()
+        and (splits_dir / "val.json").exists()
+        and (splits_dir / "test.json").exists()
     )
+
+    if has_official_splits:
+        print(f"\nUsing official FaceForensics++ splits from '{splits_dir}'...")
+        train_ds, val_ds, test_ds = make_official_split(
+            data_dir=args.data_dir,
+            splits_dir=splits_dir,
+            image_size=299,
+        )
+    else:
+        print("\nOfficial split JSONs not found. Falling back to random make_split()...")
+        train_ds, val_ds, test_ds = make_split(
+            data_dir=args.data_dir,
+            train_ratio=0.70,
+            val_ratio=0.15,
+            test_ratio=0.15,
+            seed=args.seed,
+            image_size=299,
+        )
 
     # Handle --max-samples for smoke testing
     if args.max_samples is not None:
