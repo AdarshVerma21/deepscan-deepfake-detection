@@ -9,8 +9,9 @@ Training pipeline for DeepScan Deepfake Detection:
 - Scheduler: CosineAnnealingLR
 - Mixed Precision (AMP): Enabled automatically when CUDA is available
 - Evaluation: Video-level AUC, EER, and Accuracy evaluated on validation split each epoch
-- Checkpoint: Saves best model based on video-level validation AUC
-- CLI: Configurable data root, checkpoint output path, and --max-samples for smoke testing.
+- Checkpoint: Saves best model (best_model.pth) and saves state every epoch (last.pth)
+- Resuming: Supports --resume to continue seamlessly from the last checkpoint
+- Save Directory: Supports --save-dir for custom locations (e.g., Google Drive paths)
 """
 
 import argparse
@@ -40,12 +41,26 @@ def parse_args():
         help="Path to directory containing 'real' and 'fake' face crops (default: data/ffpp_faces).",
     )
     parser.add_argument(
+        "--save-dir",
+        "--save_dir",
+        type=str,
+        default=None,
+        help="Directory to save checkpoints (e.g., results/ or a Google Drive path).",
+    )
+    parser.add_argument(
         "--output-path",
         "--output_path",
         "--checkpoint_path",
         type=str,
-        default="results/best_model.pth",
-        help="Output path to save the best model checkpoint (default: results/best_model.pth).",
+        default=None,
+        help="Path to save the best model checkpoint (default: <save-dir>/best_model.pth).",
+    )
+    parser.add_argument(
+        "--resume",
+        nargs="?",
+        const=True,
+        default=False,
+        help="Resume training from last checkpoint (default: <save-dir>/last.pth, or specify path).",
     )
     parser.add_argument(
         "--epochs",
@@ -84,8 +99,8 @@ def parse_args():
         "--num-workers",
         "--num_workers",
         type=int,
-        default=0 if os.name == "nt" else 4,
-        help="Number of DataLoader workers (default: 0 on Windows, 4 on Linux).",
+        default=0 if os.name == "nt" else 2,
+        help="Number of DataLoader workers (default: 0 on Windows, 2 on Linux).",
     )
     parser.add_argument(
         "--seed",
@@ -122,7 +137,7 @@ def train_one_epoch(
         optimizer.zero_grad()
 
         if use_amp and scaler is not None:
-            with torch.cuda.amp.autocast():
+            with torch.amp.autocast("cuda"):
                 logits = model(images)
                 if logits.ndim > 1:
                     logits = logits.squeeze(-1)
@@ -151,18 +166,32 @@ def main():
     args = parse_args()
     torch.manual_seed(args.seed)
 
+    # Resolve save directory and checkpoint file paths
+    if args.save_dir:
+        save_dir = Path(args.save_dir)
+    elif args.output_path:
+        save_dir = Path(args.output_path).parent
+    else:
+        save_dir = Path("results")
+    save_dir.mkdir(parents=True, exist_ok=True)
+
+    best_checkpoint_path = Path(args.output_path) if args.output_path else (save_dir / "best_model.pth")
+    last_checkpoint_path = save_dir / "last.pth"
+
     # Device & Mixed Precision configuration
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = (device.type == "cuda")
-    scaler = torch.cuda.amp.GradScaler() if use_amp else None
+    scaler = torch.amp.GradScaler("cuda") if use_amp else None
 
     print("=" * 65)
     print(" DeepScan: Model Training (legacy_xception)")
     print("=" * 65)
     print(f"Device               : {device} (Mixed Precision AMP: {use_amp})")
     print(f"Dataset Root         : {args.data_dir}")
-    print(f"Checkpoint Output    : {args.output_path}")
-    print(f"Epochs               : {args.epochs}")
+    print(f"Save Directory       : {save_dir}")
+    print(f"Best Checkpoint Path : {best_checkpoint_path}")
+    print(f"Last Checkpoint Path : {last_checkpoint_path}")
+    print(f"Target Epochs        : {args.epochs}")
     print(f"Batch Size           : {args.batch_size}")
     print(f"Learning Rate        : {args.lr}")
     print(f"Weight Decay         : {args.weight_decay}")
@@ -228,13 +257,43 @@ def main():
         eta_min=1e-6,
     )
 
-    # 5. Training Loop & Validation Evaluation
+    start_epoch = 0
     best_val_auc = -1.0
-    output_path = Path(args.output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    print("\nStarting training loop...")
-    for epoch in range(args.epochs):
+    # 5. Handle Resuming from Checkpoint
+    if args.resume:
+        if isinstance(args.resume, str):
+            resume_path = Path(args.resume)
+        else:
+            resume_path = last_checkpoint_path
+
+        if not resume_path.exists():
+            print(f"[Warning] Resume checkpoint '{resume_path}' not found. Starting from scratch.", file=sys.stderr)
+        else:
+            print(f"\n[Info] Resuming training from checkpoint: {resume_path}")
+            checkpoint = torch.load(resume_path, map_location=device)
+            model.load_state_dict(checkpoint["model_state_dict"])
+            optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+
+            if "scheduler_state_dict" in checkpoint:
+                scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+                # Adjust T_max if epochs increased
+                scheduler.T_max = args.epochs
+
+            if scaler is not None and checkpoint.get("scaler_state_dict") is not None:
+                scaler.load_state_dict(checkpoint["scaler_state_dict"])
+
+            start_epoch = checkpoint.get("epoch", 0)
+            best_val_auc = checkpoint.get("best_val_auc", -1.0)
+            print(f"[Info] Resumed state: Completed epochs = {start_epoch}, Previous Best Val AUC = {best_val_auc:.4f}")
+
+    if start_epoch >= args.epochs:
+        print(f"\n[Info] Current completed epochs ({start_epoch}) >= target epochs ({args.epochs}). Nothing to train.")
+        return
+
+    # 6. Training Loop & Validation Evaluation
+    print(f"\nStarting training loop from epoch {start_epoch + 1} to {args.epochs}...")
+    for epoch in range(start_epoch, args.epochs):
         train_loss = train_one_epoch(
             model=model,
             dataloader=train_loader,
@@ -270,24 +329,33 @@ def main():
             f"LR: {current_lr:.2e}"
         )
 
-        # Save checkpoint if best video-level AUC achieved
+        # Checkpoint payload
+        checkpoint_data = {
+            "epoch": epoch + 1,
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": optimizer.state_dict(),
+            "scheduler_state_dict": scheduler.state_dict(),
+            "best_val_auc": best_val_auc,
+            "val_metrics": val_metrics,
+            "scaler_state_dict": scaler.state_dict() if scaler is not None else None,
+            "model_name": "legacy_xception",
+        }
+
+        # Save 'last.pth' every epoch
+        torch.save(checkpoint_data, str(last_checkpoint_path))
+        print(f"  --> Saved last checkpoint to {last_checkpoint_path}")
+
+        # Save 'best_model.pth' if best video-level AUC achieved
         if val_auc > best_val_auc:
             best_val_auc = val_auc
-            checkpoint = {
-                "epoch": epoch + 1,
-                "model_state_dict": model.state_dict(),
-                "optimizer_state_dict": optimizer.state_dict(),
-                "scheduler_state_dict": scheduler.state_dict(),
-                "best_val_auc": best_val_auc,
-                "val_metrics": val_metrics,
-                "model_name": "legacy_xception",
-            }
-            torch.save(checkpoint, str(output_path))
-            print(f"  --> Saved new best checkpoint to {output_path} (AUC: {best_val_auc:.4f})")
+            checkpoint_data["best_val_auc"] = best_val_auc
+            torch.save(checkpoint_data, str(best_checkpoint_path))
+            print(f"  --> Saved new best checkpoint to {best_checkpoint_path} (AUC: {best_val_auc:.4f})")
 
     print("\n" + "=" * 65)
     print(f"Training completed! Best Validation AUC: {best_val_auc:.4f}")
-    print(f"Best checkpoint stored at: {output_path}")
+    print(f"Best checkpoint stored at: {best_checkpoint_path}")
+    print(f"Last checkpoint stored at: {last_checkpoint_path}")
     print("=" * 65)
 
 

@@ -6,11 +6,12 @@ set -euo pipefail
 
 # Configurable variables
 SESSION_NAME="${SESSION_NAME:-deepscan}"
-GPU_TYPE="${GPU_TYPE:-T4}"                        # Options: T4, L4, A100
+GPU_TYPE="${GPU_TYPE:-T4}"                              # Options: T4, L4, A100
 LOCAL_DATA_DIR="${LOCAL_DATA_DIR:-data/smoke_test_data}" # Change to data/ffpp_faces for full training
-EPOCHS="${EPOCHS:-2}"                             # Change to 8 for full training
-BATCH_SIZE="${BATCH_SIZE:-4}"                     # Change to 32 for full training
-CHECKPOINT_NAME="${CHECKPOINT_NAME:-results/best_model_gpu.pth}"
+SAVE_DIR="${SAVE_DIR:-results}"                         # Can be /content/drive/MyDrive/... if Drive mounted
+EPOCHS="${EPOCHS:-2}"                                   # Change to 8 for full training
+BATCH_SIZE="${BATCH_SIZE:-4}"                           # Change to 32 for full training
+RESUME="${RESUME:-false}"                               # Set to true to continue from last.pth
 KEEP_ALIVE="${KEEP_ALIVE:-false}"
 
 echo "=========================================================="
@@ -19,9 +20,10 @@ echo "=========================================================="
 echo "Session Name      : ${SESSION_NAME}"
 echo "GPU Accelerator   : ${GPU_TYPE}"
 echo "Local Data Path   : ${LOCAL_DATA_DIR}"
+echo "Save Directory    : ${SAVE_DIR}"
 echo "Epochs            : ${EPOCHS}"
 echo "Batch Size        : ${BATCH_SIZE}"
-echo "Target Checkpoint : ${CHECKPOINT_NAME}"
+echo "Resume            : ${RESUME}"
 echo "=========================================================="
 
 # Step 1: Provision Colab GPU Session
@@ -48,14 +50,24 @@ colab install --session "${SESSION_NAME}" timm mediapipe grad-cam
 # Step 6: Run training on GPU
 echo -e "\n[6/6] Executing train.py on GPU accelerator..."
 REMOTE_DATA="/content/${LOCAL_DATA_DIR}"
-REMOTE_CHECKPOINT="/content/${CHECKPOINT_NAME}"
-TRAIN_CMD="!cd /content && python train.py --data-dir ${REMOTE_DATA} --output-path ${REMOTE_CHECKPOINT} --epochs ${EPOCHS} --batch-size ${BATCH_SIZE}"
+REMOTE_SAVE_DIR="${SAVE_DIR}"
+if [[ ! "${REMOTE_SAVE_DIR}" == /* ]]; then
+  REMOTE_SAVE_DIR="/content/${REMOTE_SAVE_DIR}"
+fi
+
+RESUME_ARG=""
+if [ "${RESUME}" = "true" ]; then
+  RESUME_ARG="--resume"
+fi
+
+TRAIN_CMD="!cd /content && python train.py --data-dir ${REMOTE_DATA} --save-dir ${REMOTE_SAVE_DIR} --epochs ${EPOCHS} --batch-size ${BATCH_SIZE} ${RESUME_ARG}"
 echo "${TRAIN_CMD}" | colab exec --session "${SESSION_NAME}" --timeout 0
 
-# Step 7: Download trained checkpoint
+# Step 7: Download trained checkpoints
 echo -e "\n[7/7] Downloading trained checkpoint from Colab VM..."
-mkdir -p "$(dirname "${CHECKPOINT_NAME}")"
-colab download --session "${SESSION_NAME}" "${REMOTE_CHECKPOINT}" "${CHECKPOINT_NAME}"
+mkdir -p results
+colab download --session "${SESSION_NAME}" "${REMOTE_SAVE_DIR}/best_model.pth" "results/best_model_gpu.pth" || true
+colab download --session "${SESSION_NAME}" "${REMOTE_SAVE_DIR}/last.pth" "results/last_gpu.pth" || true
 
 # Cleanup
 if [ "${KEEP_ALIVE}" != "true" ]; then
@@ -64,4 +76,4 @@ if [ "${KEEP_ALIVE}" != "true" ]; then
 fi
 
 rm -f repo_bundle.tar.gz
-echo -e "\nPipeline completed successfully! Checkpoint saved to ${CHECKPOINT_NAME}"
+echo -e "\nPipeline completed successfully!"
