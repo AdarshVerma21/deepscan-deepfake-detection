@@ -58,6 +58,24 @@ if [ "${SMOKE_TEST}" = "true" ]; then
     REMOTE_OUTPUT_JSON="/content/results/cross_smoke.json"
 fi
 
+CMD_PARTS=(
+    "!cd /content && python scripts/eval_cross.py"
+    "--checkpoint ${REMOTE_CHECKPOINT}"
+    "--ffpp-dir ${FFPP_DIR}"
+)
+if [ -n "${CROSS_ARG_STR}" ]; then
+    CMD_PARTS+=("${CROSS_ARG_STR}")
+fi
+CMD_PARTS+=(
+    "--splits-dir /content/data/splits"
+    "--output-json ${REMOTE_OUTPUT_JSON}"
+    "--batch-size ${BATCH_SIZE}"
+)
+if [ "${SMOKE_TEST}" = "true" ]; then
+    CMD_PARTS+=("--max-samples 16")
+fi
+EVAL_CMD="${CMD_PARTS[*]}"
+
 echo "=========================================================="
 echo " DeepScan: Remote Colab Evaluation Pipeline"
 echo "=========================================================="
@@ -97,15 +115,15 @@ if [ "${DRY_RUN}" = "true" ]; then
         echo -e "\n4. Google Drive Mount & FF++ Check (Real Mode):"
         echo "   colab drivemount --session ${SESSION_NAME} /content/drive"
         echo "   colab exec --session ${SESSION_NAME} (verify or unzip ${DRIVE_ZIP_PATH} to ${FFPP_DIR} if needed)"
-
-        echo -e "\n5. Evaluation Execution on GPU:"
-        echo "   python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} ${CROSS_ARG_STR} --splits-dir /content/data/splits --output-json ${REMOTE_OUTPUT_JSON} --batch-size ${BATCH_SIZE}"
-        echo "   colab download --session ${SESSION_NAME} ${REMOTE_OUTPUT_JSON} ${OUTPUT_JSON}"
     else
-        echo -e "\n4. Smoke Test Evaluation Execution on GPU:"
-        echo "   python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} ${CROSS_ARG_STR} --splits-dir /content/data/splits --output-json ${REMOTE_OUTPUT_JSON} --batch-size ${BATCH_SIZE} --max-samples 16"
-        echo "   colab download --session ${SESSION_NAME} ${REMOTE_OUTPUT_JSON} ${OUTPUT_JSON}"
+        echo -e "\n4. Smoke Test Mode:"
+        echo "   Using uploaded smoke test data at ${FFPP_DIR}"
     fi
+
+    echo -e "\n5. Evaluation Execution on GPU:"
+    echo "   echo \"${EVAL_CMD}\" | colab exec --session ${SESSION_NAME} --timeout 0"
+    echo "   (Remote Command: ${EVAL_CMD})"
+    echo "   colab download --session ${SESSION_NAME} ${REMOTE_OUTPUT_JSON} ${OUTPUT_JSON}"
 
     echo -e "\n6. Session Cleanup:"
     echo "   colab stop --session ${SESSION_NAME}"
@@ -176,20 +194,30 @@ fi
 
 # Step 5: Run Evaluation
 echo -e "\n[5/6] Executing cross-dataset evaluation on Colab..."
-MAX_SAMPLES_FLAG=""
-if [ "${SMOKE_TEST}" = "true" ]; then
-    MAX_SAMPLES_FLAG="--max-samples 16"
-fi
-
-EVAL_CMD="python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} ${CROSS_ARG_STR} --splits-dir /content/data/splits --output-json ${REMOTE_OUTPUT_JSON} --batch-size ${BATCH_SIZE} ${MAX_SAMPLES_FLAG}"
-EVAL_CMD="$(echo "${EVAL_CMD}" | xargs)"
 echo "Running remote command: ${EVAL_CMD}"
-colab exec --session "${SESSION_NAME}" "${EVAL_CMD}"
+
+if ! echo "${EVAL_CMD}" | colab exec --session "${SESSION_NAME}" --timeout 0; then
+    echo -e "\n[ERROR] Remote evaluation command failed on Colab VM." >&2
+    if [ "${KEEP_ALIVE}" != "true" ]; then
+        echo "Stopping Colab session '${SESSION_NAME}'..." >&2
+        colab stop --session "${SESSION_NAME}" || true
+    fi
+    exit 1
+fi
 
 # Step 6: Download Output and Clean Up
 echo -e "\n[6/6] Downloading evaluation report..."
 mkdir -p "$(dirname "${OUTPUT_JSON}")"
-colab download --session "${SESSION_NAME}" "${REMOTE_OUTPUT_JSON}" "${OUTPUT_JSON}"
+rm -f "${OUTPUT_JSON}"
+
+if ! colab download --session "${SESSION_NAME}" "${REMOTE_OUTPUT_JSON}" "${OUTPUT_JSON}" || [ ! -f "${OUTPUT_JSON}" ]; then
+    echo -e "\n[ERROR] Failed to download evaluation report from ${REMOTE_OUTPUT_JSON} to ${OUTPUT_JSON}." >&2
+    if [ "${KEEP_ALIVE}" != "true" ]; then
+        echo "Stopping Colab session '${SESSION_NAME}'..." >&2
+        colab stop --session "${SESSION_NAME}" || true
+    fi
+    exit 1
+fi
 
 echo "Evaluation results successfully saved to: ${OUTPUT_JSON}"
 

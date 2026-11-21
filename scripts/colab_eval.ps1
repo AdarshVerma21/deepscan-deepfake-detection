@@ -49,8 +49,25 @@ if ($SmokeTest) {
 
 $validCross = if ($CrossDirs) { @($CrossDirs | Where-Object { $_ -and $_.Trim() -ne '' -and $_ -ne 'none' }) } else { @() }
 $crossDisplay = if ($validCross.Count -gt 0) { $validCross -join ', ' } else { 'None (FF++ test split only)' }
-$crossArgStr = if ($validCross.Count -gt 0) { "--cross-dirs $($validCross -join ' ')" } else { "" }
 $remoteOutputJson = if ($SmokeTest) { "/content/results/cross_smoke.json" } else { "/content/results/$([System.IO.Path]::GetFileName($OutputJson))" }
+
+$cmdParts = @(
+    "!cd /content && python scripts/eval_cross.py",
+    "--checkpoint $RemoteCheckpoint",
+    "--ffpp-dir $FfppDir"
+)
+if ($validCross.Count -gt 0) {
+    $cmdParts += "--cross-dirs $($validCross -join ' ')"
+}
+$cmdParts += @(
+    "--splits-dir /content/data/splits",
+    "--output-json $remoteOutputJson",
+    "--batch-size $BatchSize"
+)
+if ($SmokeTest) {
+    $cmdParts += "--max-samples 16"
+}
+$evalCmd = $cmdParts -join " "
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " DeepScan: Remote Colab Evaluation Pipeline" -ForegroundColor Cyan
@@ -91,15 +108,15 @@ if ($DryRun) {
         Write-Host "`n4. Google Drive Mount & FF++ Check (Real Mode):"
         Write-Host "   colab drivemount --session $SessionName /content/drive" -ForegroundColor Gray
         Write-Host "   colab exec --session $SessionName (verify or unzip $DriveZipPath to $FfppDir if needed)" -ForegroundColor Gray
-
-        Write-Host "`n5. Evaluation Execution on GPU:"
-        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir $crossArgStr --splits-dir /content/data/splits --output-json $remoteOutputJson --batch-size $BatchSize" -ForegroundColor Gray
-        Write-Host "   colab download --session $SessionName $remoteOutputJson $OutputJson" -ForegroundColor Gray
     } else {
-        Write-Host "`n4. Smoke Test Evaluation Execution on GPU:"
-        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir $crossArgStr --splits-dir /content/data/splits --output-json $remoteOutputJson --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
-        Write-Host "   colab download --session $SessionName $remoteOutputJson $OutputJson" -ForegroundColor Gray
+        Write-Host "`n4. Smoke Test Mode:"
+        Write-Host "   Using uploaded smoke test data at $FfppDir" -ForegroundColor Gray
     }
+
+    Write-Host "`n5. Evaluation Execution on GPU:"
+    Write-Host "   `$evalCmd | colab exec --session $SessionName --timeout 0" -ForegroundColor Gray
+    Write-Host "   (Remote Command: $evalCmd)" -ForegroundColor DarkGray
+    Write-Host "   colab download --session $SessionName $remoteOutputJson $OutputJson" -ForegroundColor Gray
 
     Write-Host "`n6. Session Cleanup:"
     Write-Host "   colab stop --session $SessionName" -ForegroundColor Gray
@@ -171,12 +188,17 @@ else:
 
 # Step 5: Run Evaluation
 Write-Host "`n[5/6] Executing cross-dataset evaluation on Colab..." -ForegroundColor Yellow
-$maxSamplesFlag = if ($SmokeTest) { "--max-samples 16" } else { "" }
-
-$evalCmd = "python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir $crossArgStr --splits-dir /content/data/splits --output-json $remoteOutputJson --batch-size $BatchSize $maxSamplesFlag".Trim()
 Write-Host "Running remote command: $evalCmd" -ForegroundColor Cyan
 
-colab exec --session $SessionName $evalCmd
+$evalCmd | colab exec --session $SessionName --timeout 0
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "`n[ERROR] Remote evaluation command failed with exit code $LASTEXITCODE." -ForegroundColor Red
+    if (!$KeepSessionAlive) {
+        Write-Host "Stopping Colab session '$SessionName'..." -ForegroundColor Yellow
+        colab stop --session $SessionName
+    }
+    exit 1
+}
 
 # Step 6: Download Output and Clean Up
 Write-Host "`n[6/6] Downloading evaluation report..." -ForegroundColor Yellow
@@ -184,8 +206,19 @@ $outputDir = Split-Path $OutputJson -Parent
 if (![string]::IsNullOrEmpty($outputDir) -and !(Test-Path $outputDir)) {
     New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 }
+if (Test-Path $OutputJson) {
+    Remove-Item $OutputJson -Force
+}
 
 colab download --session $SessionName $remoteOutputJson $OutputJson
+if ($LASTEXITCODE -ne 0 -or !(Test-Path $OutputJson)) {
+    Write-Host "`n[ERROR] Failed to download evaluation report from $remoteOutputJson to $OutputJson (exit code: $LASTEXITCODE)." -ForegroundColor Red
+    if (!$KeepSessionAlive) {
+        Write-Host "Stopping Colab session '$SessionName'..." -ForegroundColor Yellow
+        colab stop --session $SessionName
+    }
+    exit 1
+}
 
 Write-Host "Evaluation results successfully saved to: $OutputJson" -ForegroundColor Green
 
