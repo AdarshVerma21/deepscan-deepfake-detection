@@ -22,12 +22,12 @@ GPU_TYPE="${GPU_TYPE:-T4}"
 SMOKE_TEST="${SMOKE_TEST:-false}"
 DRY_RUN="${DRY_RUN:-false}"
 LOCAL_CHECKPOINT="${LOCAL_CHECKPOINT:-}"
-REMOTE_CHECKPOINT="${REMOTE_CHECKPOINT:-/content/drive/MyDrive/deepscan_checkpoints/best_model.pth}"
+REMOTE_CHECKPOINT="${REMOTE_CHECKPOINT:-/content/drive/MyDrive/deepscan_checkpoints/legacy_xception/best_model.pth}"
 DRIVE_ZIP_PATH="${DRIVE_ZIP_PATH:-/content/drive/MyDrive/ffpp_faces.zip}"
 FFPP_DIR="${FFPP_DIR:-/content/data/ffpp_faces}"
-CROSS_DIRS="${CROSS_DIRS:-/content/drive/MyDrive/celebdf_faces /content/drive/MyDrive/dfdc_faces}"
+CROSS_DIRS="${CROSS_DIRS:-}"
 LOCAL_SMOKE_DATA="${LOCAL_SMOKE_DATA:-data/smoke_test_data}"
-OUTPUT_JSON="${OUTPUT_JSON:-results/cross_eval.json}"
+OUTPUT_JSON="${OUTPUT_JSON:-results/eval_legacy_xception.json}"
 BATCH_SIZE="${BATCH_SIZE:-32}"
 KEEP_ALIVE="${KEEP_ALIVE:-false}"
 
@@ -46,6 +46,18 @@ if [ "${SMOKE_TEST}" = "true" ]; then
     OUTPUT_JSON="results/cross_smoke.json"
 fi
 
+CROSS_ARG_STR=""
+CROSS_DISPLAY="None (FF++ test split only)"
+if [ -n "${CROSS_DIRS}" ] && [ "${CROSS_DIRS}" != "none" ]; then
+    CROSS_ARG_STR="--cross-dirs ${CROSS_DIRS}"
+    CROSS_DISPLAY="${CROSS_DIRS}"
+fi
+
+REMOTE_OUTPUT_JSON="/content/results/$(basename "${OUTPUT_JSON}")"
+if [ "${SMOKE_TEST}" = "true" ]; then
+    REMOTE_OUTPUT_JSON="/content/results/cross_smoke.json"
+fi
+
 echo "=========================================================="
 echo " DeepScan: Remote Colab Evaluation Pipeline"
 echo "=========================================================="
@@ -59,7 +71,7 @@ if [ -n "${LOCAL_CHECKPOINT}" ]; then
     echo "Upload Checkpoint : ${LOCAL_CHECKPOINT} -> ${REMOTE_CHECKPOINT}"
 fi
 echo "In-Dataset FF++   : ${FFPP_DIR}"
-echo "Cross Datasets    : ${CROSS_DIRS}"
+echo "Cross Datasets    : ${CROSS_DISPLAY}"
 echo "Output Local JSON : ${OUTPUT_JSON}"
 echo "=========================================================="
 echo ""
@@ -87,12 +99,12 @@ if [ "${DRY_RUN}" = "true" ]; then
         echo "   colab exec --session ${SESSION_NAME} (verify or unzip ${DRIVE_ZIP_PATH} to ${FFPP_DIR} if needed)"
 
         echo -e "\n5. Evaluation Execution on GPU:"
-        echo "   python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} --cross-dirs ${CROSS_DIRS} --splits-dir /content/data/splits --output-json /content/results/cross_eval.json --batch-size ${BATCH_SIZE}"
-        echo "   colab download --session ${SESSION_NAME} /content/results/cross_eval.json ${OUTPUT_JSON}"
+        echo "   python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} ${CROSS_ARG_STR} --splits-dir /content/data/splits --output-json ${REMOTE_OUTPUT_JSON} --batch-size ${BATCH_SIZE}"
+        echo "   colab download --session ${SESSION_NAME} ${REMOTE_OUTPUT_JSON} ${OUTPUT_JSON}"
     else
         echo -e "\n4. Smoke Test Evaluation Execution on GPU:"
-        echo "   python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} --cross-dirs ${CROSS_DIRS} --splits-dir /content/data/splits --output-json /content/results/cross_smoke.json --batch-size ${BATCH_SIZE} --max-samples 16"
-        echo "   colab download --session ${SESSION_NAME} /content/results/cross_smoke.json ${OUTPUT_JSON}"
+        echo "   python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} ${CROSS_ARG_STR} --splits-dir /content/data/splits --output-json ${REMOTE_OUTPUT_JSON} --batch-size ${BATCH_SIZE} --max-samples 16"
+        echo "   colab download --session ${SESSION_NAME} ${REMOTE_OUTPUT_JSON} ${OUTPUT_JSON}"
     fi
 
     echo -e "\n6. Session Cleanup:"
@@ -164,14 +176,13 @@ fi
 
 # Step 5: Run Evaluation
 echo -e "\n[5/6] Executing cross-dataset evaluation on Colab..."
-REMOTE_OUTPUT_JSON="/content/results/cross_eval.json"
 MAX_SAMPLES_FLAG=""
 if [ "${SMOKE_TEST}" = "true" ]; then
-    REMOTE_OUTPUT_JSON="/content/results/cross_smoke.json"
     MAX_SAMPLES_FLAG="--max-samples 16"
 fi
 
-EVAL_CMD="python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} --cross-dirs ${CROSS_DIRS} --splits-dir /content/data/splits --output-json ${REMOTE_OUTPUT_JSON} --batch-size ${BATCH_SIZE} ${MAX_SAMPLES_FLAG}"
+EVAL_CMD="python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} ${CROSS_ARG_STR} --splits-dir /content/data/splits --output-json ${REMOTE_OUTPUT_JSON} --batch-size ${BATCH_SIZE} ${MAX_SAMPLES_FLAG}"
+EVAL_CMD="$(echo "${EVAL_CMD}" | xargs)"
 echo "Running remote command: ${EVAL_CMD}"
 colab exec --session "${SESSION_NAME}" "${EVAL_CMD}"
 

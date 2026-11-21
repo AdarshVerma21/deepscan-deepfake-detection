@@ -296,32 +296,74 @@ def main():
             ffpp_test_ds.samples = ffpp_test_ds.samples[:args.max_samples]
 
         if len(ffpp_test_ds) > 0:
+            real_samples = [s for s in ffpp_test_ds.samples if s[1] == 0]
+            fake_samples = [s for s in ffpp_test_ds.samples if s[1] == 1]
+
+            # 1. Evaluate Overall FF++ In-Dataset Test (Real vs All Fakes)
+            print(f"\n  Evaluating FF++ (Overall Test) [{len(real_samples)} real, {len(fake_samples)} fake frames]...")
+            res = evaluate_dataset(
+                dataset_name="FF++ (Overall Test)",
+                dataset=ffpp_test_ds,
+                model=model,
+                device=device,
+                batch_size=args.batch_size,
+                num_workers=args.num_workers,
+            )
+            all_eval_results["FF++ (Overall Test)"] = res
+
+            # 2. Evaluate each manipulation method separately (Real test videos vs that method's fake test videos)
+            ffpp_methods = ["Deepfakes", "Face2Face", "FaceSwap", "NeuralTextures"]
+            # Detect any additional methods present in test fake samples
+            extra_methods = set()
+            for s in fake_samples:
+                vid_m = s[2].split("_")[0]
+                if not any(vid_m.lower() == sm.lower() for sm in ffpp_methods):
+                    extra_methods.add(vid_m)
+            all_target_methods = ffpp_methods + sorted(list(extra_methods))
+
+            for m in all_target_methods:
+                m_fakes = [s for s in fake_samples if s[2].split("_")[0].lower() == m.lower()]
+                m_label = f"FF++ ({m})"
+                if m_fakes and real_samples:
+                    print(f"  Evaluating {m_label} [{len(real_samples)} real, {len(m_fakes)} fake frames]...")
+                    m_ds = DeepFakeDataset(
+                        samples=real_samples + m_fakes,
+                        transform=get_transforms(split="test", image_size=image_size),
+                    )
+                    all_eval_results[m_label] = evaluate_dataset(
+                        dataset_name=m_label,
+                        dataset=m_ds,
+                        model=model,
+                        device=device,
+                        batch_size=args.batch_size,
+                        num_workers=args.num_workers,
+                    )
+                elif not m_fakes:
+                    print(f"  [Notice] No test frames found for method '{m}'. Skipping {m_label}.")
+
+            # 3. If hold-out method is specified, report separate metrics for held-out fakes vs seen fakes
             hold_out_lower = (
                 hold_out_method.strip().lower()
                 if hold_out_method and hold_out_method.strip().lower() != "none"
                 else None
             )
 
-            # If hold-out method is specified, report separate metrics for held-out fakes vs seen fakes
             if hold_out_lower is not None:
-                # 1. Held-out method test videos (real test videos vs held-out fakes)
-                held_out_samples = [
-                    s for s in ffpp_test_ds.samples
-                    if s[1] == 0 or s[2].split("_")[0].lower() == hold_out_lower
+                held_out_samples = [s for s in real_samples] + [
+                    s for s in fake_samples if s[2].split("_")[0].lower() == hold_out_lower
                 ]
-                # 2. Seen methods test videos (real test videos vs seen fakes)
-                seen_samples = [
-                    s for s in ffpp_test_ds.samples
-                    if s[1] == 0 or s[2].split("_")[0].lower() != hold_out_lower
+                seen_samples = [s for s in real_samples] + [
+                    s for s in fake_samples if s[2].split("_")[0].lower() != hold_out_lower
                 ]
 
                 # Evaluate Held-Out
                 held_name = f"FF++ (Held-out: {hold_out_method})"
-                held_out_ds = DeepFakeDataset(
-                    samples=held_out_samples,
-                    transform=get_transforms(split="test", image_size=image_size),
-                )
-                if len(held_out_ds) > 0:
+                if len(held_out_samples) > len(real_samples):
+                    print(f"  Evaluating {held_name}...")
+                    held_out_ds = DeepFakeDataset(
+                        samples=held_out_samples,
+                        transform=get_transforms(split="test", image_size=image_size),
+                    )
                     all_eval_results[held_name] = evaluate_dataset(
                         dataset_name=held_name,
                         dataset=held_out_ds,
@@ -333,11 +375,12 @@ def main():
 
                 # Evaluate Seen Methods
                 seen_name = "FF++ (Seen Methods)"
-                seen_ds = DeepFakeDataset(
-                    samples=seen_samples,
-                    transform=get_transforms(split="test", image_size=image_size),
-                )
-                if len(seen_ds) > 0:
+                if len(seen_samples) > len(real_samples):
+                    print(f"  Evaluating {seen_name}...")
+                    seen_ds = DeepFakeDataset(
+                        samples=seen_samples,
+                        transform=get_transforms(split="test", image_size=image_size),
+                    )
                     all_eval_results[seen_name] = evaluate_dataset(
                         dataset_name=seen_name,
                         dataset=seen_ds,
@@ -346,17 +389,6 @@ def main():
                         batch_size=args.batch_size,
                         num_workers=args.num_workers,
                     )
-
-            # Evaluate Overall In-Dataset Test
-            res = evaluate_dataset(
-                dataset_name="FF++ (In-Dataset Test)",
-                dataset=ffpp_test_ds,
-                model=model,
-                device=device,
-                batch_size=args.batch_size,
-                num_workers=args.num_workers,
-            )
-            all_eval_results["FF++ (Overall Test)"] = res
         else:
             print("  [Warning] FF++ test split has 0 frames.")
     else:

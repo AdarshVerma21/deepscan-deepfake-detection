@@ -19,12 +19,12 @@ param (
     [string]$GpuType = "T4",                                                    # Options: T4, L4, A100
     [switch]$SmokeTest = $false,                                                # Set to run small smoke test
     [string]$LocalCheckpoint = "",                                              # Local checkpoint to upload (if not using Drive)
-    [string]$RemoteCheckpoint = "/content/drive/MyDrive/deepscan_checkpoints/best_model.pth", # Checkpoint path on VM
+    [string]$RemoteCheckpoint = "/content/drive/MyDrive/deepscan_checkpoints/legacy_xception/best_model.pth", # Checkpoint path on VM
     [string]$DriveZipPath = "/content/drive/MyDrive/ffpp_faces.zip",             # Path to FF++ zip in Google Drive
     [string]$FfppDir = "/content/data/ffpp_faces",                              # Path to FF++ dataset on VM
-    [string[]]$CrossDirs = @("/content/drive/MyDrive/celebdf_faces", "/content/drive/MyDrive/dfdc_faces"), # External datasets
+    [string[]]$CrossDirs = @(),                                                 # External datasets (e.g. /content/drive/MyDrive/celebdf_faces)
     [string]$LocalSmokeDataDir = "data/smoke_test_data",                        # Local dummy data for smoke tests
-    [string]$OutputJson = "results/cross_eval.json",                            # Local destination for downloaded JSON
+    [string]$OutputJson = "results/eval_legacy_xception.json",                   # Local destination for downloaded JSON
     [int]$BatchSize = 32,                                                       # 32 for real, 4 for smoke test
     [switch]$DryRun = $false,                                                   # Simulate and print steps only
     [switch]$KeepSessionAlive = $false
@@ -47,6 +47,11 @@ if ($SmokeTest) {
     $OutputJson = "results/cross_smoke.json"
 }
 
+$validCross = if ($CrossDirs) { @($CrossDirs | Where-Object { $_ -and $_.Trim() -ne '' -and $_ -ne 'none' }) } else { @() }
+$crossDisplay = if ($validCross.Count -gt 0) { $validCross -join ', ' } else { 'None (FF++ test split only)' }
+$crossArgStr = if ($validCross.Count -gt 0) { "--cross-dirs $($validCross -join ' ')" } else { "" }
+$remoteOutputJson = if ($SmokeTest) { "/content/results/cross_smoke.json" } else { "/content/results/$([System.IO.Path]::GetFileName($OutputJson))" }
+
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " DeepScan: Remote Colab Evaluation Pipeline" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
@@ -60,7 +65,7 @@ if (![string]::IsNullOrEmpty($LocalCheckpoint)) {
     Write-Host "Upload Checkpoint : $LocalCheckpoint -> $RemoteCheckpoint"
 }
 Write-Host "In-Dataset FF++   : $FfppDir"
-Write-Host "Cross Datasets    : $($CrossDirs -join ', ')"
+Write-Host "Cross Datasets    : $crossDisplay"
 Write-Host "Output Local JSON : $OutputJson"
 Write-Host "==========================================================`n"
 
@@ -88,14 +93,12 @@ if ($DryRun) {
         Write-Host "   colab exec --session $SessionName (verify or unzip $DriveZipPath to $FfppDir if needed)" -ForegroundColor Gray
 
         Write-Host "`n5. Evaluation Execution on GPU:"
-        $crossArgs = $CrossDirs -join " "
-        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --splits-dir /content/data/splits --output-json /content/results/cross_eval.json --batch-size $BatchSize" -ForegroundColor Gray
-        Write-Host "   colab download --session $SessionName /content/results/cross_eval.json $OutputJson" -ForegroundColor Gray
+        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir $crossArgStr --splits-dir /content/data/splits --output-json $remoteOutputJson --batch-size $BatchSize" -ForegroundColor Gray
+        Write-Host "   colab download --session $SessionName $remoteOutputJson $OutputJson" -ForegroundColor Gray
     } else {
         Write-Host "`n4. Smoke Test Evaluation Execution on GPU:"
-        $crossArgs = $CrossDirs -join " "
-        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --splits-dir /content/data/splits --output-json /content/results/cross_smoke.json --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
-        Write-Host "   colab download --session $SessionName /content/results/cross_smoke.json $OutputJson" -ForegroundColor Gray
+        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir $crossArgStr --splits-dir /content/data/splits --output-json $remoteOutputJson --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
+        Write-Host "   colab download --session $SessionName $remoteOutputJson $OutputJson" -ForegroundColor Gray
     }
 
     Write-Host "`n6. Session Cleanup:"
@@ -168,11 +171,9 @@ else:
 
 # Step 5: Run Evaluation
 Write-Host "`n[5/6] Executing cross-dataset evaluation on Colab..." -ForegroundColor Yellow
-$remoteOutputJson = if ($SmokeTest) { "/content/results/cross_smoke.json" } else { "/content/results/cross_eval.json" }
-$crossArgs = $CrossDirs -join " "
 $maxSamplesFlag = if ($SmokeTest) { "--max-samples 16" } else { "" }
 
-$evalCmd = "python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --splits-dir /content/data/splits --output-json $remoteOutputJson --batch-size $BatchSize $maxSamplesFlag"
+$evalCmd = "python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir $crossArgStr --splits-dir /content/data/splits --output-json $remoteOutputJson --batch-size $BatchSize $maxSamplesFlag".Trim()
 Write-Host "Running remote command: $evalCmd" -ForegroundColor Cyan
 
 colab exec --session $SessionName $evalCmd
