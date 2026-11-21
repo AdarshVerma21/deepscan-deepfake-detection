@@ -28,10 +28,33 @@ from tqdm import tqdm
 from src.data.dataset import make_split, make_official_split, create_dataloaders
 from src.eval.metrics import evaluate_loader, report
 
+MODEL_INPUT_SIZES = {
+    "legacy_xception": 299,
+    "efficientnet_b4": 320,
+    "convnext_tiny": 224,
+}
+VALID_MODELS = list(MODEL_INPUT_SIZES.keys())
+VALID_HOLD_OUT = ["Deepfakes", "Face2Face", "FaceSwap", "NeuralTextures", "none"]
+
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Fine-tune timm legacy_xception for deepfake detection."
+        description="Fine-tune deepfake detection models via timm."
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        default="legacy_xception",
+        choices=VALID_MODELS,
+        help="Model architecture via timm (choices: legacy_xception, efficientnet_b4, convnext_tiny; default: legacy_xception).",
+    )
+    parser.add_argument(
+        "--hold-out-method",
+        "--hold_out_method",
+        type=str,
+        default="none",
+        choices=VALID_HOLD_OUT,
+        help="Manipulation method to hold out from train and val (choices: Deepfakes, Face2Face, FaceSwap, NeuralTextures, none; default: none).",
     )
     parser.add_argument(
         "--data-dir",
@@ -173,17 +196,16 @@ def main():
     args = parse_args()
     torch.manual_seed(args.seed)
 
-    # Resolve save directory and checkpoint file paths
-    if args.save_dir:
-        save_dir = Path(args.save_dir)
-    elif args.output_path:
-        save_dir = Path(args.output_path).parent
-    else:
-        save_dir = Path("results")
-    save_dir.mkdir(parents=True, exist_ok=True)
+    image_size = MODEL_INPUT_SIZES[args.model]
 
-    best_checkpoint_path = Path(args.output_path) if args.output_path else (save_dir / "best_model.pth")
-    last_checkpoint_path = save_dir / "last.pth"
+    # Resolve save directory and checkpoint file paths (<save-dir>/<model>/)
+    base_save_dir = Path(args.save_dir) if args.save_dir else Path("results")
+    model_save_dir = base_save_dir / args.model
+    model_save_dir.mkdir(parents=True, exist_ok=True)
+
+    best_checkpoint_path = Path(args.output_path) if args.output_path else (model_save_dir / "best_model.pth")
+    best_checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    last_checkpoint_path = model_save_dir / "last.pth"
 
     # Device & Mixed Precision configuration
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -202,14 +224,16 @@ def main():
     split_mode_label = "OFFICIAL split" if has_official_splits else "RANDOM fallback"
 
     print("=" * 65)
-    print(" DeepScan: Model Training (legacy_xception)")
+    print(f" DeepScan: Model Training ({args.model})")
     print("=" * 65)
+    print(f"Model Architecture   : {args.model} (Input Size: {image_size}x{image_size})")
+    print(f"Split Mode           : {split_mode_label}")
+    print(f"Hold-Out Method      : {args.hold_out_method}")
     print(f"Device               : {device} (Mixed Precision AMP: {use_amp})")
     print(f"Dataset Root         : {args.data_dir}")
-    print(f"Save Directory       : {save_dir}")
+    print(f"Save Directory       : {model_save_dir}")
     print(f"Best Checkpoint Path : {best_checkpoint_path}")
     print(f"Last Checkpoint Path : {last_checkpoint_path}")
-    print(f"Split Mode           : {split_mode_label}")
     print(f"Splits Directory     : {splits_dir}")
     print(f"Target Epochs        : {args.epochs}")
     print(f"Batch Size           : {args.batch_size}")
@@ -224,7 +248,8 @@ def main():
         train_ds, val_ds, test_ds = make_official_split(
             data_dir=args.data_dir,
             splits_dir=splits_dir,
-            image_size=299,
+            image_size=image_size,
+            hold_out_method=args.hold_out_method,
         )
     else:
         if not is_smoke_test:
@@ -243,7 +268,8 @@ def main():
             val_ratio=0.15,
             test_ratio=0.15,
             seed=args.seed,
-            image_size=299,
+            image_size=image_size,
+            hold_out_method=args.hold_out_method,
         )
 
     # Handle --max-samples for smoke testing
@@ -277,9 +303,9 @@ def main():
         pin_memory=(device.type == "cuda"),
     )
 
-    # 3. Initialize Model: timm legacy_xception (num_classes=1)
-    print("\nLoading pretrained legacy_xception...")
-    model = timm.create_model("legacy_xception", pretrained=True, num_classes=1)
+    # 3. Initialize Model: timm model (num_classes=1)
+    print(f"\nLoading pretrained {args.model}...")
+    model = timm.create_model(args.model, pretrained=True, num_classes=1)
     model = model.to(device)
 
     # 4. Criterion, Optimizer, and Cosine Scheduler
@@ -376,7 +402,9 @@ def main():
             "best_val_auc": best_val_auc,
             "val_metrics": val_metrics,
             "scaler_state_dict": scaler.state_dict() if scaler is not None else None,
-            "model_name": "legacy_xception",
+            "model_name": args.model,
+            "input_size": image_size,
+            "hold_out_method": args.hold_out_method,
         }
 
         # Save 'last.pth' every epoch

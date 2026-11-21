@@ -16,6 +16,8 @@
 param (
     [string]$SessionName = "deepscan",
     [string]$GpuType = "T4",                                                    # Options: T4, L4, A100
+    [string]$Model = "legacy_xception",                                         # Options: legacy_xception, efficientnet_b4, convnext_tiny
+    [string]$HoldOutMethod = "none",                                            # Options: Deepfakes, Face2Face, FaceSwap, NeuralTextures, none
     [switch]$SmokeTest = $false,                                                # Set to run small smoke test
     [string]$DriveZipPath = "/content/drive/MyDrive/ffpp_faces.zip",             # Path to dataset zip in Google Drive
     [string]$DriveSaveDir = "/content/drive/MyDrive/deepscan_checkpoints",       # Checkpoint dir in Google Drive
@@ -40,15 +42,18 @@ Write-Host "Mode              : $(if ($SmokeTest) { 'SMOKE TEST' } else { 'REAL 
 Write-Host "Dry Run           : $DryRun"
 Write-Host "Session Name      : $SessionName"
 Write-Host "GPU Accelerator   : $GpuType"
+Write-Host "Model Architecture: $Model"
+Write-Host "Hold-Out Method   : $HoldOutMethod"
 Write-Host "Epochs            : $Epochs"
 Write-Host "Batch Size        : $BatchSize"
 
 if ($SmokeTest) {
     Write-Host "Smoke Data Dir    : $LocalSmokeDataDir"
-    Write-Host "Target Checkpoint : results/smoke_gpu.pth"
+    Write-Host "Target Checkpoint : results/$Model/smoke_gpu.pth"
 } else {
     Write-Host "Drive Dataset Zip : $DriveZipPath"
     Write-Host "Drive Save Dir    : $DriveSaveDir"
+    Write-Host "Model Save Dir    : $DriveSaveDir/$Model"
     Write-Host "VM Local Data Dir : /content/data/ffpp_faces"
 }
 Write-Host "==========================================================`n"
@@ -71,14 +76,14 @@ if ($DryRun) {
         Write-Host "`n4. Google Drive Mount & Dataset Extraction (Real Mode):"
         Write-Host "   colab drivemount --session $SessionName /content/drive" -ForegroundColor Gray
         Write-Host "   colab exec --session $SessionName (unzip $DriveZipPath to /content/data/ffpp_faces)" -ForegroundColor Gray
-        Write-Host "   colab exec --session $SessionName (check if $DriveSaveDir/last.pth exists -> enable --resume)" -ForegroundColor Gray
+        Write-Host "   colab exec --session $SessionName (check if $DriveSaveDir/$Model/last.pth exists -> enable --resume)" -ForegroundColor Gray
 
         Write-Host "`n5. Real Training Execution on GPU:"
-        Write-Host "   python train.py --data-dir /content/data/ffpp_faces --save-dir $DriveSaveDir --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize [--resume]" -ForegroundColor Gray
+        Write-Host "   python train.py --model $Model --hold-out-method $HoldOutMethod --data-dir /content/data/ffpp_faces --save-dir $DriveSaveDir --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize [--resume]" -ForegroundColor Gray
     } else {
         Write-Host "`n4. Smoke Test Execution on GPU:"
-        Write-Host "   python train.py --data-dir /content/$LocalSmokeDataDir --output-path results/smoke_gpu.pth --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
-        Write-Host "   colab download --session $SessionName /content/results/smoke_gpu.pth results/smoke_gpu.pth" -ForegroundColor Gray
+        Write-Host "   python train.py --model $Model --hold-out-method $HoldOutMethod --data-dir /content/$LocalSmokeDataDir --output-path results/$Model/smoke_gpu.pth --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
+        Write-Host "   colab download --session $SessionName /content/results/$Model/smoke_gpu.pth results/$Model/smoke_gpu.pth" -ForegroundColor Gray
     }
 
     Write-Host "`n6. Session Cleanup:"
@@ -139,10 +144,10 @@ else:
 "@
     $unzipSnippet | colab exec --session $SessionName --timeout 300
 
-    Write-Host "Checking if previous checkpoint exists in $DriveSaveDir..." -ForegroundColor Yellow
+    Write-Host "Checking if previous checkpoint exists in $DriveSaveDir/$Model..." -ForegroundColor Yellow
     $checkResumeSnippet = @"
 import os
-save_dir = '$DriveSaveDir'
+save_dir = os.path.join('$DriveSaveDir', '$Model')
 has_last = os.path.exists(os.path.join(save_dir, 'last.pth'))
 print('RESUME:TRUE' if has_last else 'RESUME:FALSE')
 "@
@@ -151,27 +156,27 @@ print('RESUME:TRUE' if has_last else 'RESUME:FALSE')
     $resumeFlag = if ($shouldResume) { "--resume" } else { "" }
 
     if ($shouldResume) {
-        Write-Host "Found existing last.pth in $DriveSaveDir! Resuming training automatically." -ForegroundColor Green
+        Write-Host "Found existing last.pth in $DriveSaveDir/$Model! Resuming training automatically." -ForegroundColor Green
     } else {
-        Write-Host "No prior last.pth found in $DriveSaveDir. Starting clean training." -ForegroundColor Cyan
+        Write-Host "No prior last.pth found in $DriveSaveDir/$Model. Starting clean training." -ForegroundColor Cyan
     }
 
-    Write-Host "`n[5/6] Starting real GPU training (legacy_xception)..." -ForegroundColor Yellow
-    $trainCmd = "!cd /content && python train.py --data-dir /content/data/ffpp_faces --save-dir $DriveSaveDir --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize $resumeFlag"
+    Write-Host "`n[5/6] Starting real GPU training ($Model)..." -ForegroundColor Yellow
+    $trainCmd = "!cd /content && python train.py --model $Model --hold-out-method $HoldOutMethod --data-dir /content/data/ffpp_faces --save-dir $DriveSaveDir --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize $resumeFlag"
     $trainCmd | colab exec --session $SessionName --timeout 0
 
-    Write-Host "`nCheckpoints persisted directly to Google Drive: $DriveSaveDir" -ForegroundColor Green
+    Write-Host "`nCheckpoints persisted directly to Google Drive: $DriveSaveDir/$Model" -ForegroundColor Green
 
 } else {
     # SMOKE TEST RUN
-    Write-Host "`n[4/6] Running quick smoke test on GPU..." -ForegroundColor Yellow
-    $smokeCmd = "!cd /content && python train.py --data-dir /content/$LocalSmokeDataDir --output-path results/smoke_gpu.pth --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize --max-samples 16"
+    Write-Host "`n[4/6] Running quick smoke test on GPU ($Model)..." -ForegroundColor Yellow
+    $smokeCmd = "!cd /content && python train.py --model $Model --hold-out-method $HoldOutMethod --data-dir /content/$LocalSmokeDataDir --output-path results/$Model/smoke_gpu.pth --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize --max-samples 16"
     $smokeCmd | colab exec --session $SessionName --timeout 0
 
     Write-Host "`n[5/6] Downloading smoke test checkpoint..." -ForegroundColor Yellow
-    New-Item -ItemType Directory -Path "results" -Force | Out-Null
-    colab download --session $SessionName /content/results/smoke_gpu.pth results/smoke_gpu.pth
-    Write-Host "Smoke checkpoint downloaded to results/smoke_gpu.pth" -ForegroundColor Green
+    New-Item -ItemType Directory -Path "results/$Model" -Force | Out-Null
+    colab download --session $SessionName /content/results/$Model/smoke_gpu.pth results/$Model/smoke_gpu.pth
+    Write-Host "Smoke checkpoint downloaded to results/$Model/smoke_gpu.pth" -ForegroundColor Green
 }
 
 # Step 6: Session Cleanup

@@ -36,10 +36,33 @@ from src.data.dataset import (
 )
 from src.eval.metrics import evaluate_loader, report
 
+MODEL_INPUT_SIZES = {
+    "legacy_xception": 299,
+    "efficientnet_b4": 320,
+    "convnext_tiny": 224,
+}
+VALID_MODELS = list(MODEL_INPUT_SIZES.keys())
+VALID_HOLD_OUT = ["Deepfakes", "Face2Face", "FaceSwap", "NeuralTextures", "none"]
+
 
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Evaluate DeepScan checkpoint across in-dataset and cross-dataset benchmarks."
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        default=None,
+        choices=VALID_MODELS,
+        help="Model architecture via timm (choices: legacy_xception, efficientnet_b4, convnext_tiny; default: infer from checkpoint or legacy_xception).",
+    )
+    parser.add_argument(
+        "--hold-out-method",
+        "--hold_out_method",
+        type=str,
+        default=None,
+        choices=VALID_HOLD_OUT,
+        help="Manipulation method held out during training (choices: Deepfakes, Face2Face, FaceSwap, NeuralTextures, none; default: infer from checkpoint or none).",
     )
     parser.add_argument(
         "--checkpoint",
@@ -185,6 +208,24 @@ def main():
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
+    # 1. Load Checkpoint & Inspect Metadata
+    print("\nLoading checkpoint...")
+    checkpoint = torch.load(ckpt_path, map_location=device)
+    if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+        state_dict = checkpoint["model_state_dict"]
+        ckpt_model_name = checkpoint.get("model_name", "legacy_xception")
+        ckpt_hold_out = checkpoint.get("hold_out_method", "none")
+        best_auc = checkpoint.get("best_val_auc", None)
+        print(f"Loaded '{ckpt_model_name}' checkpoint (Trained Best Val AUC: {best_auc})")
+    else:
+        state_dict = checkpoint
+        ckpt_model_name = "legacy_xception"
+        ckpt_hold_out = "none"
+
+    model_name = args.model if args.model is not None else ckpt_model_name
+    hold_out_method = args.hold_out_method if args.hold_out_method is not None else ckpt_hold_out
+    image_size = MODEL_INPUT_SIZES.get(model_name, 299)
+
     # Check official splits
     splits_dir = Path(args.splits_dir)
     has_official_splits = (
@@ -199,26 +240,16 @@ def main():
     print("=" * 70)
     print(" DeepScan: Cross-Dataset & In-Dataset Evaluation")
     print("=" * 70)
+    print(f"Model Architecture : {model_name} (Input Size: {image_size}x{image_size})")
+    print(f"Split Mode         : {split_mode_label}")
+    print(f"Hold-Out Method    : {hold_out_method}")
     print(f"Checkpoint Path    : {ckpt_path.resolve()}")
     print(f"Evaluation Device  : {device}")
     print(f"FF++ Test Root     : {args.ffpp_dir}")
-    print(f"Split Mode         : {split_mode_label}")
     print(f"Splits Directory   : {splits_dir}")
     print(f"Cross-Eval Targets : {args.cross_dirs if args.cross_dirs else 'None specified'}")
     if is_smoke_test:
         print(f"Max Samples (Smoke): {args.max_samples}")
-
-    # 1. Load Checkpoint & Model
-    print("\nLoading checkpoint...")
-    checkpoint = torch.load(ckpt_path, map_location=device)
-    if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
-        state_dict = checkpoint["model_state_dict"]
-        model_name = checkpoint.get("model_name", "legacy_xception")
-        best_auc = checkpoint.get("best_val_auc", None)
-        print(f"Loaded '{model_name}' checkpoint (Trained Best Val AUC: {best_auc})")
-    else:
-        state_dict = checkpoint
-        model_name = "legacy_xception"
 
     model = timm.create_model(model_name, pretrained=False, num_classes=1)
     model.load_state_dict(state_dict)
@@ -237,7 +268,8 @@ def main():
             _, _, ffpp_test_ds = make_official_split(
                 data_dir=ffpp_path,
                 splits_dir=splits_dir,
-                image_size=299,
+                image_size=image_size,
+                hold_out_method=hold_out_method,
             )
         else:
             if not is_smoke_test:
@@ -256,13 +288,66 @@ def main():
                 val_ratio=0.15,
                 test_ratio=0.15,
                 seed=args.seed,
-                image_size=299,
+                image_size=image_size,
+                hold_out_method=hold_out_method,
             )
 
         if args.max_samples is not None:
             ffpp_test_ds.samples = ffpp_test_ds.samples[:args.max_samples]
 
         if len(ffpp_test_ds) > 0:
+            hold_out_lower = (
+                hold_out_method.strip().lower()
+                if hold_out_method and hold_out_method.strip().lower() != "none"
+                else None
+            )
+
+            # If hold-out method is specified, report separate metrics for held-out fakes vs seen fakes
+            if hold_out_lower is not None:
+                # 1. Held-out method test videos (real test videos vs held-out fakes)
+                held_out_samples = [
+                    s for s in ffpp_test_ds.samples
+                    if s[1] == 0 or s[2].split("_")[0].lower() == hold_out_lower
+                ]
+                # 2. Seen methods test videos (real test videos vs seen fakes)
+                seen_samples = [
+                    s for s in ffpp_test_ds.samples
+                    if s[1] == 0 or s[2].split("_")[0].lower() != hold_out_lower
+                ]
+
+                # Evaluate Held-Out
+                held_name = f"FF++ (Held-out: {hold_out_method})"
+                held_out_ds = DeepFakeDataset(
+                    samples=held_out_samples,
+                    transform=get_transforms(split="test", image_size=image_size),
+                )
+                if len(held_out_ds) > 0:
+                    all_eval_results[held_name] = evaluate_dataset(
+                        dataset_name=held_name,
+                        dataset=held_out_ds,
+                        model=model,
+                        device=device,
+                        batch_size=args.batch_size,
+                        num_workers=args.num_workers,
+                    )
+
+                # Evaluate Seen Methods
+                seen_name = "FF++ (Seen Methods)"
+                seen_ds = DeepFakeDataset(
+                    samples=seen_samples,
+                    transform=get_transforms(split="test", image_size=image_size),
+                )
+                if len(seen_ds) > 0:
+                    all_eval_results[seen_name] = evaluate_dataset(
+                        dataset_name=seen_name,
+                        dataset=seen_ds,
+                        model=model,
+                        device=device,
+                        batch_size=args.batch_size,
+                        num_workers=args.num_workers,
+                    )
+
+            # Evaluate Overall In-Dataset Test
             res = evaluate_dataset(
                 dataset_name="FF++ (In-Dataset Test)",
                 dataset=ffpp_test_ds,
@@ -271,7 +356,7 @@ def main():
                 batch_size=args.batch_size,
                 num_workers=args.num_workers,
             )
-            all_eval_results["FF++ (In-Dataset)"] = res
+            all_eval_results["FF++ (Overall Test)"] = res
         else:
             print("  [Warning] FF++ test split has 0 frames.")
     else:
@@ -285,7 +370,7 @@ def main():
 
         ds = load_dataset_from_folder(
             folder_path=folder,
-            image_size=299,
+            image_size=image_size,
             max_samples=args.max_samples,
         )
 
@@ -304,11 +389,11 @@ def main():
 
     # 4. Display Results Table
     print("\n" + "=" * 70)
-    print(f"{'Benchmark Dataset':<25} | {'AUC':<8} | {'EER':<8} | {'Accuracy':<8} | {'Videos':<8} | {'Frames':<8}")
+    print(f"{'Benchmark Dataset':<28} | {'AUC':<8} | {'EER':<8} | {'Accuracy':<8} | {'Videos':<8} | {'Frames':<8}")
     print("-" * 70)
     for name, r in all_eval_results.items():
         print(
-            f"{r['dataset_name']:<25} | "
+            f"{r['dataset_name']:<28} | "
             f"{r['auc']:<8.4f} | "
             f"{r['eer']:<8.4f} | "
             f"{r['accuracy']:<8.4f} | "
@@ -328,9 +413,16 @@ def main():
     report_data = {
         "checkpoint": str(ckpt_path.resolve()),
         "model_name": model_name,
+        "input_size": image_size,
+        "hold_out_method": hold_out_method,
         "device": str(device),
         "results": all_eval_results,
     }
+
+    with open(out_json_path, "w", encoding="utf-8") as f:
+        json.dump(report_data, f, indent=2)
+
+    print(f"\nResults saved successfully to: {out_json_path.resolve()}")
 
     with open(out_json_path, "w", encoding="utf-8") as f:
         json.dump(report_data, f, indent=2)

@@ -136,6 +136,7 @@ def make_official_split(
     data_dir: Union[str, Path] = "data/ffpp_faces",
     splits_dir: Union[str, Path] = "data/splits",
     image_size: int = 299,
+    hold_out_method: Optional[str] = None,
 ) -> Tuple[DeepFakeDataset, DeepFakeDataset, DeepFakeDataset]:
     """
     Creates train, validation, and test datasets based on the official FaceForensics++ splits.
@@ -144,17 +145,26 @@ def make_official_split(
     - Real video "123" (e.g. real_123_00010.jpg) belongs to the split containing "123".
     - Fake videos "123_456" and "456_123" belong to the split containing the pair [123, 456].
     - Video IDs are preserved as method + video name (e.g. 'real_123', 'Deepfakes_123_456').
+    - If hold_out_method is specified, that manipulation method's fake videos are excluded from train and val,
+      while preserving all real videos and keeping all test videos for held-out evaluation.
 
     Args:
         data_dir: Directory containing 'real' and 'fake' subfolders with face crops.
         splits_dir: Directory containing train.json, val.json, test.json.
         image_size: Target image size (default: 299).
+        hold_out_method: Optional manipulation method to hold out from train and val
+                         (e.g. 'Deepfakes', 'Face2Face', 'FaceSwap', 'NeuralTextures').
 
     Returns:
         Tuple of (train_dataset, val_dataset, test_dataset)
     """
     data_dir = Path(data_dir)
     splits_dir = Path(splits_dir)
+    hold_out_lower = (
+        hold_out_method.strip().lower()
+        if hold_out_method and hold_out_method.strip().lower() != "none"
+        else None
+    )
 
     # 1. Load official split definitions
     split_names = ["train", "val", "test"]
@@ -184,7 +194,7 @@ def make_official_split(
         "test": [],
     }
 
-    # 2. Process real face crops
+    # 2. Process real face crops (keep all real videos)
     real_dir = data_dir / "real"
     if real_dir.exists():
         for entry in os.scandir(real_dir):
@@ -201,6 +211,8 @@ def make_official_split(
             if entry.is_file() and Path(entry.name).suffix.lower() in valid_extensions:
                 vid = parse_video_id(entry.name)  # e.g. 'Deepfakes_123_456' or '123_456'
                 tokens = vid.split("_")
+                vid_method = tokens[0] if len(tokens) >= 2 else "fake"
+
                 if len(tokens) >= 3:
                     pair_str = f"{tokens[-2]}_{tokens[-1]}"
                 elif len(tokens) == 2:
@@ -213,6 +225,11 @@ def make_official_split(
                     # Fallback check if first ID is in real_id_to_split
                     first_id = tokens[-2] if len(tokens) >= 3 else tokens[0]
                     split = real_id_to_split.get(first_id, "train")
+
+                # If hold_out_method is active, exclude this method's fake videos from train & val
+                if hold_out_lower and vid_method.lower() == hold_out_lower:
+                    if split in ["train", "val"]:
+                        continue
 
                 split_samples[split].append((entry.path, LABEL_MAP["fake"], vid))
 
@@ -240,16 +257,24 @@ def make_split(
     test_ratio: float = 0.15,
     seed: int = 42,
     image_size: int = 299,
+    hold_out_method: Optional[str] = None,
 ) -> Tuple[DeepFakeDataset, DeepFakeDataset, DeepFakeDataset]:
     """
     Creates train, validation, and test datasets by partitioning VIDEO IDs (70/15/15).
     Ensures zero frame leakage across splits.
     Used as a fallback when official split JSON files are not present.
+    If hold_out_method is specified, that method's fake videos are excluded from train and val.
     """
     data_dir = Path(data_dir)
     assert np.isclose(
         train_ratio + val_ratio + test_ratio, 1.0
     ), f"Split ratios must sum to 1.0 (got {train_ratio + val_ratio + test_ratio})"
+
+    hold_out_lower = (
+        hold_out_method.strip().lower()
+        if hold_out_method and hold_out_method.strip().lower() != "none"
+        else None
+    )
 
     valid_extensions = {".jpg", ".jpeg", ".png"}
 
@@ -297,13 +322,20 @@ def make_split(
         val_vids = set(shuffled_ids[n_train : n_train + n_val])
         test_vids = set(shuffled_ids[n_train + n_val :])
 
+        is_fake = (label_name == "fake")
+
         for vid, frame_paths in grouped[label_name].items():
+            vid_method = vid.split("_")[0].lower() if is_fake else ""
+            is_held_out = (hold_out_lower is not None and is_fake and vid_method == hold_out_lower)
+
             for f_path in frame_paths:
                 item = (f_path, label_int, vid)
                 if vid in train_vids:
-                    split_samples["train"].append(item)
+                    if not is_held_out:
+                        split_samples["train"].append(item)
                 elif vid in val_vids:
-                    split_samples["val"].append(item)
+                    if not is_held_out:
+                        split_samples["val"].append(item)
                 elif vid in test_vids:
                     split_samples["test"].append(item)
 
