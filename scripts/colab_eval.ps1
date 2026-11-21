@@ -17,14 +17,20 @@
 param (
     [string]$SessionName = "deepscan",
     [string]$GpuType = "T4",                                                    # Options: T4, L4, A100
+    [ValidateSet("legacy_xception", "efficientnet_b4", "convnext_tiny")]
+    [string]$Model = "legacy_xception",                                         # Options: legacy_xception, efficientnet_b4, convnext_tiny
+    [string]$DriveSaveDir = "/content/drive/MyDrive/deepscan_checkpoints",       # Google Drive checkpoint root directory
+    [ValidateSet("Deepfakes", "Face2Face", "FaceSwap", "NeuralTextures", "none")]
+    [string]$HoldOutMethod = "none",                                            # Manipulation method to hold out
+    [switch]$SaveScores = $false,                                               # Save per-video scores CSV
     [switch]$SmokeTest = $false,                                                # Set to run small smoke test
     [string]$LocalCheckpoint = "",                                              # Local checkpoint to upload (if not using Drive)
-    [string]$RemoteCheckpoint = "/content/drive/MyDrive/deepscan_checkpoints/legacy_xception/best_model.pth", # Checkpoint path on VM
+    [string]$RemoteCheckpoint = "",                                             # Checkpoint path on VM (defaults to <DriveSaveDir>/<Model>/best_model.pth)
     [string]$DriveZipPath = "/content/drive/MyDrive/ffpp_faces.zip",             # Path to FF++ zip in Google Drive
     [string]$FfppDir = "/content/data/ffpp_faces",                              # Path to FF++ dataset on VM
     [string[]]$CrossDirs = @(),                                                 # External datasets (e.g. /content/drive/MyDrive/celebdf_faces)
     [string]$LocalSmokeDataDir = "data/smoke_test_data",                        # Local dummy data for smoke tests
-    [string]$OutputJson = "results/eval_legacy_xception.json",                   # Local destination for downloaded JSON
+    [string]$OutputJson = "",                                                   # Local destination for downloaded JSON (defaults to results/eval_<Model>.json)
     [int]$BatchSize = 32,                                                       # 32 for real, 4 for smoke test
     [switch]$DryRun = $false,                                                   # Simulate and print steps only
     [switch]$KeepSessionAlive = $false
@@ -32,10 +38,22 @@ param (
 
 $ErrorActionPreference = "Stop"
 
+if ([string]::IsNullOrEmpty($RemoteCheckpoint)) {
+    $RemoteCheckpoint = "$DriveSaveDir/$Model/best_model.pth"
+}
+if ([string]::IsNullOrEmpty($OutputJson)) {
+    $OutputJson = "results/eval_$Model.json"
+}
+
+$remoteScoresCsv = "/content/results/scores_$Model.csv"
+$localScoresCsv = "results/scores_$Model.csv"
+
 if ($SmokeTest) {
     if ($PSBoundParameters.ContainsKey('BatchSize') -eq $false) { $BatchSize = 4 }
     if ([string]::IsNullOrEmpty($LocalCheckpoint)) {
-        if (Test-Path "results/smoke_gpu.pth") {
+        if (Test-Path "results/$Model/smoke_gpu.pth") {
+            $LocalCheckpoint = "results/$Model/smoke_gpu.pth"
+        } elseif (Test-Path "results/smoke_gpu.pth") {
             $LocalCheckpoint = "results/smoke_gpu.pth"
         } elseif (Test-Path "results/smoke_best_model.pth") {
             $LocalCheckpoint = "results/smoke_best_model.pth"
@@ -53,6 +71,8 @@ $remoteOutputJson = if ($SmokeTest) { "/content/results/cross_smoke.json" } else
 
 $cmdParts = @(
     "!cd /content && python scripts/eval_cross.py",
+    "--model $Model",
+    "--hold-out-method $HoldOutMethod",
     "--checkpoint $RemoteCheckpoint",
     "--ffpp-dir $FfppDir"
 )
@@ -64,6 +84,9 @@ $cmdParts += @(
     "--output-json $remoteOutputJson",
     "--batch-size $BatchSize"
 )
+if ($SaveScores) {
+    $cmdParts += "--save-scores $remoteScoresCsv"
+}
 if ($SmokeTest) {
     $cmdParts += "--max-samples 16"
 }
@@ -76,6 +99,8 @@ Write-Host "Mode              : $(if ($SmokeTest) { 'SMOKE TEST' } else { 'REAL 
 Write-Host "Dry Run           : $DryRun"
 Write-Host "Session Name      : $SessionName"
 Write-Host "GPU Accelerator   : $GpuType"
+Write-Host "Model             : $Model"
+Write-Host "Hold-Out Method   : $HoldOutMethod"
 Write-Host "Batch Size        : $BatchSize"
 Write-Host "Checkpoint (VM)   : $RemoteCheckpoint"
 if (![string]::IsNullOrEmpty($LocalCheckpoint)) {
@@ -83,6 +108,7 @@ if (![string]::IsNullOrEmpty($LocalCheckpoint)) {
 }
 Write-Host "In-Dataset FF++   : $FfppDir"
 Write-Host "Cross Datasets    : $crossDisplay"
+Write-Host "Save Scores CSV   : $(if ($SaveScores) { "$remoteScoresCsv -> $localScoresCsv" } else { 'Disabled' })"
 Write-Host "Output Local JSON : $OutputJson"
 Write-Host "==========================================================`n"
 
@@ -117,6 +143,9 @@ if ($DryRun) {
     Write-Host "   `$evalCmd | colab exec --session $SessionName --timeout 0" -ForegroundColor Gray
     Write-Host "   (Remote Command: $evalCmd)" -ForegroundColor DarkGray
     Write-Host "   colab download --session $SessionName $remoteOutputJson $OutputJson" -ForegroundColor Gray
+    if ($SaveScores) {
+        Write-Host "   colab download --session $SessionName $remoteScoresCsv $localScoresCsv" -ForegroundColor Gray
+    }
 
     Write-Host "`n6. Session Cleanup:"
     Write-Host "   colab stop --session $SessionName" -ForegroundColor Gray
@@ -221,6 +250,28 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path $OutputJson)) {
 }
 
 Write-Host "Evaluation results successfully saved to: $OutputJson" -ForegroundColor Green
+
+if ($SaveScores) {
+    Write-Host "`nDownloading per-video scores CSV..." -ForegroundColor Yellow
+    $scoresDir = Split-Path $localScoresCsv -Parent
+    if (![string]::IsNullOrEmpty($scoresDir) -and !(Test-Path $scoresDir)) {
+        New-Item -ItemType Directory -Path $scoresDir -Force | Out-Null
+    }
+    if (Test-Path $localScoresCsv) {
+        Remove-Item $localScoresCsv -Force
+    }
+
+    colab download --session $SessionName $remoteScoresCsv $localScoresCsv
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path $localScoresCsv)) {
+        Write-Host "`n[ERROR] Failed to download per-video scores CSV from $remoteScoresCsv to $localScoresCsv (exit code: $LASTEXITCODE)." -ForegroundColor Red
+        if (!$KeepSessionAlive) {
+            Write-Host "Stopping Colab session '$SessionName'..." -ForegroundColor Yellow
+            colab stop --session $SessionName
+        }
+        exit 1
+    }
+    Write-Host "Per-video scores successfully saved to: $localScoresCsv" -ForegroundColor Green
+}
 
 if ($KeepSessionAlive) {
     Write-Host "Keeping session '$SessionName' alive as requested (-KeepSessionAlive)." -ForegroundColor Cyan

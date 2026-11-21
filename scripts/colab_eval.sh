@@ -19,22 +19,57 @@ set -euo pipefail
 
 SESSION_NAME="${SESSION_NAME:-deepscan}"
 GPU_TYPE="${GPU_TYPE:-T4}"
+MODEL="${MODEL:-legacy_xception}"
+DRIVE_SAVE_DIR="${DRIVE_SAVE_DIR:-/content/drive/MyDrive/deepscan_checkpoints}"
+HOLD_OUT_METHOD="${HOLD_OUT_METHOD:-none}"
+SAVE_SCORES="${SAVE_SCORES:-false}"
 SMOKE_TEST="${SMOKE_TEST:-false}"
 DRY_RUN="${DRY_RUN:-false}"
 LOCAL_CHECKPOINT="${LOCAL_CHECKPOINT:-}"
-REMOTE_CHECKPOINT="${REMOTE_CHECKPOINT:-/content/drive/MyDrive/deepscan_checkpoints/legacy_xception/best_model.pth}"
+REMOTE_CHECKPOINT="${REMOTE_CHECKPOINT:-}"
 DRIVE_ZIP_PATH="${DRIVE_ZIP_PATH:-/content/drive/MyDrive/ffpp_faces.zip}"
 FFPP_DIR="${FFPP_DIR:-/content/data/ffpp_faces}"
 CROSS_DIRS="${CROSS_DIRS:-}"
 LOCAL_SMOKE_DATA="${LOCAL_SMOKE_DATA:-data/smoke_test_data}"
-OUTPUT_JSON="${OUTPUT_JSON:-results/eval_legacy_xception.json}"
+OUTPUT_JSON="${OUTPUT_JSON:-}"
 BATCH_SIZE="${BATCH_SIZE:-32}"
 KEEP_ALIVE="${KEEP_ALIVE:-false}"
+
+# CLI arguments parsing
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --model|-Model|-model) MODEL="$2"; shift 2 ;;
+        --drive-save-dir|--drive_save_dir|-DriveSaveDir) DRIVE_SAVE_DIR="$2"; shift 2 ;;
+        --hold-out-method|--hold_out_method|-HoldOutMethod) HOLD_OUT_METHOD="$2"; shift 2 ;;
+        --save-scores|--save_scores|-SaveScores) SAVE_SCORES="true"; shift ;;
+        --smoke-test|--smoke_test|-SmokeTest) SMOKE_TEST="true"; shift ;;
+        --dry-run|--dry_run|-DryRun) DRY_RUN="true"; shift ;;
+        --remote-checkpoint|--remote_checkpoint|-RemoteCheckpoint) REMOTE_CHECKPOINT="$2"; shift 2 ;;
+        --local-checkpoint|--local_checkpoint|-LocalCheckpoint) LOCAL_CHECKPOINT="$2"; shift 2 ;;
+        --output-json|--output_json|-OutputJson) OUTPUT_JSON="$2"; shift 2 ;;
+        --batch-size|--batch_size|-BatchSize) BATCH_SIZE="$2"; shift 2 ;;
+        --session-name|--session_name|-SessionName) SESSION_NAME="$2"; shift 2 ;;
+        --gpu-type|--gpu_type|-GpuType) GPU_TYPE="$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+
+if [ -z "${REMOTE_CHECKPOINT}" ]; then
+    REMOTE_CHECKPOINT="${DRIVE_SAVE_DIR}/${MODEL}/best_model.pth"
+fi
+if [ -z "${OUTPUT_JSON}" ]; then
+    OUTPUT_JSON="results/eval_${MODEL}.json"
+fi
+
+REMOTE_SCORES_CSV="/content/results/scores_${MODEL}.csv"
+LOCAL_SCORES_CSV="results/scores_${MODEL}.csv"
 
 if [ "${SMOKE_TEST}" = "true" ]; then
     BATCH_SIZE="${BATCH_SIZE_OVERRIDE:-4}"
     if [ -z "${LOCAL_CHECKPOINT}" ]; then
-        if [ -f "results/smoke_gpu.pth" ]; then
+        if [ -f "results/${MODEL}/smoke_gpu.pth" ]; then
+            LOCAL_CHECKPOINT="results/${MODEL}/smoke_gpu.pth"
+        elif [ -f "results/smoke_gpu.pth" ]; then
             LOCAL_CHECKPOINT="results/smoke_gpu.pth"
         elif [ -f "results/smoke_best_model.pth" ]; then
             LOCAL_CHECKPOINT="results/smoke_best_model.pth"
@@ -60,6 +95,8 @@ fi
 
 CMD_PARTS=(
     "!cd /content && python scripts/eval_cross.py"
+    "--model ${MODEL}"
+    "--hold-out-method ${HOLD_OUT_METHOD}"
     "--checkpoint ${REMOTE_CHECKPOINT}"
     "--ffpp-dir ${FFPP_DIR}"
 )
@@ -71,6 +108,9 @@ CMD_PARTS+=(
     "--output-json ${REMOTE_OUTPUT_JSON}"
     "--batch-size ${BATCH_SIZE}"
 )
+if [ "${SAVE_SCORES}" = "true" ]; then
+    CMD_PARTS+=("--save-scores ${REMOTE_SCORES_CSV}")
+fi
 if [ "${SMOKE_TEST}" = "true" ]; then
     CMD_PARTS+=("--max-samples 16")
 fi
@@ -83,6 +123,8 @@ echo "Mode              : $([ "${SMOKE_TEST}" = "true" ] && echo 'SMOKE TEST' ||
 echo "Dry Run           : ${DRY_RUN}"
 echo "Session Name      : ${SESSION_NAME}"
 echo "GPU Accelerator   : ${GPU_TYPE}"
+echo "Model             : ${MODEL}"
+echo "Hold-Out Method   : ${HOLD_OUT_METHOD}"
 echo "Batch Size        : ${BATCH_SIZE}"
 echo "Checkpoint (VM)   : ${REMOTE_CHECKPOINT}"
 if [ -n "${LOCAL_CHECKPOINT}" ]; then
@@ -90,6 +132,7 @@ if [ -n "${LOCAL_CHECKPOINT}" ]; then
 fi
 echo "In-Dataset FF++   : ${FFPP_DIR}"
 echo "Cross Datasets    : ${CROSS_DISPLAY}"
+echo "Save Scores CSV   : $([ "${SAVE_SCORES}" = "true" ] && echo "${REMOTE_SCORES_CSV} -> ${LOCAL_SCORES_CSV}" || echo 'Disabled')"
 echo "Output Local JSON : ${OUTPUT_JSON}"
 echo "=========================================================="
 echo ""
@@ -124,6 +167,9 @@ if [ "${DRY_RUN}" = "true" ]; then
     echo "   echo \"${EVAL_CMD}\" | colab exec --session ${SESSION_NAME} --timeout 0"
     echo "   (Remote Command: ${EVAL_CMD})"
     echo "   colab download --session ${SESSION_NAME} ${REMOTE_OUTPUT_JSON} ${OUTPUT_JSON}"
+    if [ "${SAVE_SCORES}" = "true" ]; then
+        echo "   colab download --session ${SESSION_NAME} ${REMOTE_SCORES_CSV} ${LOCAL_SCORES_CSV}"
+    fi
 
     echo -e "\n6. Session Cleanup:"
     echo "   colab stop --session ${SESSION_NAME}"
@@ -220,6 +266,22 @@ if ! colab download --session "${SESSION_NAME}" "${REMOTE_OUTPUT_JSON}" "${OUTPU
 fi
 
 echo "Evaluation results successfully saved to: ${OUTPUT_JSON}"
+
+if [ "${SAVE_SCORES}" = "true" ]; then
+    echo "Downloading per-video scores CSV..."
+    mkdir -p "$(dirname "${LOCAL_SCORES_CSV}")"
+    rm -f "${LOCAL_SCORES_CSV}"
+
+    if ! colab download --session "${SESSION_NAME}" "${REMOTE_SCORES_CSV}" "${LOCAL_SCORES_CSV}" || [ ! -f "${LOCAL_SCORES_CSV}" ]; then
+        echo -e "\n[ERROR] Failed to download per-video scores from ${REMOTE_SCORES_CSV} to ${LOCAL_SCORES_CSV}." >&2
+        if [ "${KEEP_ALIVE}" != "true" ]; then
+            echo "Stopping Colab session '${SESSION_NAME}'..." >&2
+            colab stop --session "${SESSION_NAME}" || true
+        fi
+        exit 1
+    fi
+    echo "Per-video scores successfully saved to: ${LOCAL_SCORES_CSV}"
+fi
 
 if [ "${KEEP_ALIVE}" = "true" ]; then
     echo "Keeping session '${SESSION_NAME}' alive as requested."
