@@ -61,7 +61,7 @@ if [ "${DRY_RUN}" = "true" ]; then
 
     echo -e "\n2. Repository Code Packaging & Upload:"
     EXTRA_DATA=$([ "${SMOKE_TEST}" = "true" ] && echo "${LOCAL_SMOKE_DATA}" || echo "")
-    echo "   tar -czf repo_bundle.tar.gz src train.py requirements.txt ${EXTRA_DATA}"
+    echo "   tar -czf repo_bundle.tar.gz src train.py requirements.txt data/splits ${EXTRA_DATA}"
     echo "   colab upload --session ${SESSION_NAME} repo_bundle.tar.gz /content/repo_bundle.tar.gz"
     echo "   colab exec --session ${SESSION_NAME} (extract tar archive to /content/)"
 
@@ -75,10 +75,10 @@ if [ "${DRY_RUN}" = "true" ]; then
         echo "   colab exec --session ${SESSION_NAME} (check if ${DRIVE_SAVE_DIR}/last.pth exists -> enable --resume)"
 
         echo -e "\n5. Real Training Execution on GPU:"
-        echo "   python train.py --data-dir /content/data/ffpp_faces --save-dir ${DRIVE_SAVE_DIR} --epochs ${EPOCHS} --batch-size ${BATCH_SIZE} [--resume]"
+        echo "   python train.py --data-dir /content/data/ffpp_faces --save-dir ${DRIVE_SAVE_DIR} --splits-dir /content/data/splits --epochs ${EPOCHS} --batch-size ${BATCH_SIZE} [--resume]"
     else
         echo -e "\n4. Smoke Test Execution on GPU:"
-        echo "   python train.py --data-dir /content/${LOCAL_SMOKE_DATA} --output-path results/smoke_gpu.pth --epochs ${EPOCHS} --batch-size ${BATCH_SIZE} --max-samples 16"
+        echo "   python train.py --data-dir /content/${LOCAL_SMOKE_DATA} --output-path results/smoke_gpu.pth --splits-dir /content/data/splits --epochs ${EPOCHS} --batch-size ${BATCH_SIZE} --max-samples 16"
         echo "   colab download --session ${SESSION_NAME} /content/results/smoke_gpu.pth results/smoke_gpu.pth"
     fi
 
@@ -100,9 +100,9 @@ colab new --session "${SESSION_NAME}" --gpu "${GPU_TYPE}"
 echo -e "\n[2/6] Packaging and uploading repository bundle..."
 rm -f repo_bundle.tar.gz
 if [ "${SMOKE_TEST}" = "true" ]; then
-    tar -czf repo_bundle.tar.gz src train.py requirements.txt "${LOCAL_SMOKE_DATA}"
+    tar -czf repo_bundle.tar.gz src train.py requirements.txt data/splits "${LOCAL_SMOKE_DATA}"
 else
-    tar -czf repo_bundle.tar.gz src train.py requirements.txt
+    tar -czf repo_bundle.tar.gz src train.py requirements.txt data/splits
 fi
 
 colab upload --session "${SESSION_NAME}" repo_bundle.tar.gz /content/repo_bundle.tar.gz
@@ -156,7 +156,7 @@ EOF
     fi
 
     echo -e "\n[5/6] Starting real GPU training (legacy_xception)..."
-    TRAIN_CMD="!cd /content && python train.py --data-dir /content/data/ffpp_faces --save-dir ${DRIVE_SAVE_DIR} --epochs ${EPOCHS} --batch-size ${BATCH_SIZE} ${RESUME_FLAG}"
+    TRAIN_CMD="!cd /content && python train.py --data-dir /content/data/ffpp_faces --save-dir ${DRIVE_SAVE_DIR} --splits-dir /content/data/splits --epochs ${EPOCHS} --batch-size ${BATCH_SIZE} ${RESUME_FLAG}"
     echo "${TRAIN_CMD}" | colab exec --session "${SESSION_NAME}" --timeout 0
 
     echo -e "\nCheckpoints persisted directly to Google Drive: ${DRIVE_SAVE_DIR}"
@@ -164,7 +164,7 @@ EOF
 else
     # SMOKE TEST RUN
     echo -e "\n[4/6] Running quick smoke test on GPU..."
-    SMOKE_CMD="!cd /content && python train.py --data-dir /content/${LOCAL_SMOKE_DATA} --output-path results/smoke_gpu.pth --epochs ${EPOCHS} --batch-size ${BATCH_SIZE} --max-samples 16"
+    SMOKE_CMD="!cd /content && python train.py --data-dir /content/${LOCAL_SMOKE_DATA} --output-path results/smoke_gpu.pth --splits-dir /content/data/splits --epochs ${EPOCHS} --batch-size ${BATCH_SIZE} --max-samples 16"
     echo "${SMOKE_CMD}" | colab exec --session "${SESSION_NAME}" --timeout 0
 
     echo -e "\n[5/6] Downloading smoke test checkpoint..."

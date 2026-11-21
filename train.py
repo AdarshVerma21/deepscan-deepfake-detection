@@ -190,6 +190,17 @@ def main():
     use_amp = (device.type == "cuda")
     scaler = torch.amp.GradScaler("cuda") if use_amp else None
 
+    # Check official splits
+    splits_dir = Path(args.splits_dir)
+    has_official_splits = (
+        splits_dir.exists()
+        and (splits_dir / "train.json").exists()
+        and (splits_dir / "val.json").exists()
+        and (splits_dir / "test.json").exists()
+    )
+    is_smoke_test = (args.max_samples is not None)
+    split_mode_label = "OFFICIAL split" if has_official_splits else "RANDOM fallback"
+
     print("=" * 65)
     print(" DeepScan: Model Training (legacy_xception)")
     print("=" * 65)
@@ -198,6 +209,8 @@ def main():
     print(f"Save Directory       : {save_dir}")
     print(f"Best Checkpoint Path : {best_checkpoint_path}")
     print(f"Last Checkpoint Path : {last_checkpoint_path}")
+    print(f"Split Mode           : {split_mode_label}")
+    print(f"Splits Directory     : {splits_dir}")
     print(f"Target Epochs        : {args.epochs}")
     print(f"Batch Size           : {args.batch_size}")
     print(f"Learning Rate        : {args.lr}")
@@ -205,24 +218,25 @@ def main():
     if args.max_samples:
         print(f"Max Samples (Smoke)  : {args.max_samples}")
 
-    # 1. Prepare Datasets (Official FF++ split if JSONs exist, else random fallback)
-    splits_dir = Path(args.splits_dir)
-    has_official_splits = (
-        splits_dir.exists()
-        and (splits_dir / "train.json").exists()
-        and (splits_dir / "val.json").exists()
-        and (splits_dir / "test.json").exists()
-    )
-
+    # 1. Prepare Datasets (Official FF++ split if JSONs exist, else error in real training or random fallback in smoke test)
     if has_official_splits:
-        print(f"\nUsing official FaceForensics++ splits from '{splits_dir}'...")
+        print(f"\n[Split Mode] Using OFFICIAL split from '{splits_dir}'...")
         train_ds, val_ds, test_ds = make_official_split(
             data_dir=args.data_dir,
             splits_dir=splits_dir,
             image_size=299,
         )
     else:
-        print("\nOfficial split JSONs not found. Falling back to random make_split()...")
+        if not is_smoke_test:
+            print(
+                f"\n[Error] Real-training mode requires official FF++ split JSONs, "
+                f"but valid train.json, val.json, and test.json were not found in '{splits_dir}'.",
+                file=sys.stderr,
+            )
+            print("Please ensure official split files exist at data/splits/ before running real training.", file=sys.stderr)
+            sys.exit(1)
+
+        print(f"\n[Split Mode] Using RANDOM fallback (smoke test mode with max_samples={args.max_samples})...")
         train_ds, val_ds, test_ds = make_split(
             data_dir=args.data_dir,
             train_ratio=0.70,

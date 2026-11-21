@@ -185,13 +185,28 @@ def main():
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
+    # Check official splits
+    splits_dir = Path(args.splits_dir)
+    has_official_splits = (
+        splits_dir.exists()
+        and (splits_dir / "train.json").exists()
+        and (splits_dir / "val.json").exists()
+        and (splits_dir / "test.json").exists()
+    )
+    is_smoke_test = (args.max_samples is not None)
+    split_mode_label = "OFFICIAL split" if has_official_splits else "RANDOM fallback"
+
     print("=" * 70)
     print(" DeepScan: Cross-Dataset & In-Dataset Evaluation")
     print("=" * 70)
     print(f"Checkpoint Path    : {ckpt_path.resolve()}")
     print(f"Evaluation Device  : {device}")
     print(f"FF++ Test Root     : {args.ffpp_dir}")
+    print(f"Split Mode         : {split_mode_label}")
+    print(f"Splits Directory   : {splits_dir}")
     print(f"Cross-Eval Targets : {args.cross_dirs if args.cross_dirs else 'None specified'}")
+    if is_smoke_test:
+        print(f"Max Samples (Smoke): {args.max_samples}")
 
     # 1. Load Checkpoint & Model
     print("\nLoading checkpoint...")
@@ -212,27 +227,29 @@ def main():
 
     all_eval_results: Dict[str, dict] = {}
 
-    # 2. In-Dataset Evaluation: FF++ Test Split (Official if available, else random make_split)
+    # 2. In-Dataset Evaluation: FF++ Test Split (Official if available, else error in real mode or random fallback in smoke test)
     ffpp_path = Path(args.ffpp_dir)
-    splits_dir = Path(args.splits_dir)
-    has_official_splits = (
-        splits_dir.exists()
-        and (splits_dir / "train.json").exists()
-        and (splits_dir / "val.json").exists()
-        and (splits_dir / "test.json").exists()
-    )
 
     if ffpp_path.exists() and any((ffpp_path / c).exists() for c in ["real", "fake"]):
         print(f"\n[1] Evaluating In-Dataset: FF++ Test Split from {ffpp_path}...")
         if has_official_splits:
-            print(f"  Using official FaceForensics++ test split from '{splits_dir}'...")
+            print(f"  [Split Mode] Using OFFICIAL split from '{splits_dir}'...")
             _, _, ffpp_test_ds = make_official_split(
                 data_dir=ffpp_path,
                 splits_dir=splits_dir,
                 image_size=299,
             )
         else:
-            print("  Official splits not found. Falling back to random make_split()...")
+            if not is_smoke_test:
+                print(
+                    f"\n[Error] Real evaluation mode requires official FF++ split JSONs, "
+                    f"but valid train.json, val.json, and test.json were not found in '{splits_dir}'.",
+                    file=sys.stderr,
+                )
+                print("Please ensure official split files exist at data/splits/ before running real evaluation.", file=sys.stderr)
+                sys.exit(1)
+
+            print(f"  [Split Mode] Using RANDOM fallback (smoke test mode with max_samples={args.max_samples})...")
             _, _, ffpp_test_ds = make_split(
                 data_dir=ffpp_path,
                 train_ratio=0.70,

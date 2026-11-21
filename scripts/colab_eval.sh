@@ -70,7 +70,7 @@ if [ "${DRY_RUN}" = "true" ]; then
     echo "   colab new --session ${SESSION_NAME} --gpu ${GPU_TYPE}"
 
     echo -e "\n2. Repository Code Packaging & Upload:"
-    echo "   tar -czf eval_bundle.tar.gz src scripts/eval_cross.py requirements.txt $([ "${SMOKE_TEST}" = "true" ] && echo "${LOCAL_SMOKE_DATA}" || echo "")"
+    echo "   tar -czf eval_bundle.tar.gz src scripts/eval_cross.py requirements.txt data/splits $([ "${SMOKE_TEST}" = "true" ] && echo "${LOCAL_SMOKE_DATA}" || echo "")"
     echo "   colab upload --session ${SESSION_NAME} eval_bundle.tar.gz /content/eval_bundle.tar.gz"
     echo "   colab exec --session ${SESSION_NAME} (extract tar archive to /content/)"
 
@@ -87,11 +87,11 @@ if [ "${DRY_RUN}" = "true" ]; then
         echo "   colab exec --session ${SESSION_NAME} (verify or unzip ${DRIVE_ZIP_PATH} to ${FFPP_DIR} if needed)"
 
         echo -e "\n5. Evaluation Execution on GPU:"
-        echo "   python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} --cross-dirs ${CROSS_DIRS} --output-json /content/results/cross_eval.json --batch-size ${BATCH_SIZE}"
+        echo "   python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} --cross-dirs ${CROSS_DIRS} --splits-dir /content/data/splits --output-json /content/results/cross_eval.json --batch-size ${BATCH_SIZE}"
         echo "   colab download --session ${SESSION_NAME} /content/results/cross_eval.json ${OUTPUT_JSON}"
     else
         echo -e "\n4. Smoke Test Evaluation Execution on GPU:"
-        echo "   python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} --cross-dirs ${CROSS_DIRS} --output-json /content/results/cross_smoke.json --batch-size ${BATCH_SIZE} --max-samples 16"
+        echo "   python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} --cross-dirs ${CROSS_DIRS} --splits-dir /content/data/splits --output-json /content/results/cross_smoke.json --batch-size ${BATCH_SIZE} --max-samples 16"
         echo "   colab download --session ${SESSION_NAME} /content/results/cross_smoke.json ${OUTPUT_JSON}"
     fi
 
@@ -115,9 +115,9 @@ BUNDLE_FILE="eval_bundle.tar.gz"
 rm -f "${BUNDLE_FILE}"
 
 if [ "${SMOKE_TEST}" = "true" ]; then
-    tar -czf "${BUNDLE_FILE}" src scripts/eval_cross.py requirements.txt "${LOCAL_SMOKE_DATA}"
+    tar -czf "${BUNDLE_FILE}" src scripts/eval_cross.py requirements.txt data/splits "${LOCAL_SMOKE_DATA}"
 else
-    tar -czf "${BUNDLE_FILE}" src scripts/eval_cross.py requirements.txt
+    tar -czf "${BUNDLE_FILE}" src scripts/eval_cross.py requirements.txt data/splits
 fi
 
 colab upload --session "${SESSION_NAME}" "${BUNDLE_FILE}" /content/eval_bundle.tar.gz
@@ -171,7 +171,7 @@ if [ "${SMOKE_TEST}" = "true" ]; then
     MAX_SAMPLES_FLAG="--max-samples 16"
 fi
 
-EVAL_CMD="python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} --cross-dirs ${CROSS_DIRS} --output-json ${REMOTE_OUTPUT_JSON} --batch-size ${BATCH_SIZE} ${MAX_SAMPLES_FLAG}"
+EVAL_CMD="python scripts/eval_cross.py --checkpoint ${REMOTE_CHECKPOINT} --ffpp-dir ${FFPP_DIR} --cross-dirs ${CROSS_DIRS} --splits-dir /content/data/splits --output-json ${REMOTE_OUTPUT_JSON} --batch-size ${BATCH_SIZE} ${MAX_SAMPLES_FLAG}"
 echo "Running remote command: ${EVAL_CMD}"
 colab exec --session "${SESSION_NAME}" "${EVAL_CMD}"
 

@@ -60,7 +60,7 @@ if ($DryRun) {
     Write-Host "   colab new --session $SessionName --gpu $GpuType" -ForegroundColor Gray
 
     Write-Host "`n2. Repository Code Packaging & Upload:"
-    Write-Host "   tar.exe -czf repo_bundle.tar.gz src train.py requirements.txt $(if ($SmokeTest) { $LocalSmokeDataDir } else { '' })" -ForegroundColor Gray
+    Write-Host "   tar.exe -czf repo_bundle.tar.gz src train.py requirements.txt data/splits $(if ($SmokeTest) { $LocalSmokeDataDir } else { '' })" -ForegroundColor Gray
     Write-Host "   colab upload --session $SessionName repo_bundle.tar.gz /content/repo_bundle.tar.gz" -ForegroundColor Gray
     Write-Host "   colab exec --session $SessionName (extract tar archive to /content/)" -ForegroundColor Gray
 
@@ -74,10 +74,10 @@ if ($DryRun) {
         Write-Host "   colab exec --session $SessionName (check if $DriveSaveDir/last.pth exists -> enable --resume)" -ForegroundColor Gray
 
         Write-Host "`n5. Real Training Execution on GPU:"
-        Write-Host "   python train.py --data-dir /content/data/ffpp_faces --save-dir $DriveSaveDir --epochs $Epochs --batch-size $BatchSize [--resume]" -ForegroundColor Gray
+        Write-Host "   python train.py --data-dir /content/data/ffpp_faces --save-dir $DriveSaveDir --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize [--resume]" -ForegroundColor Gray
     } else {
         Write-Host "`n4. Smoke Test Execution on GPU:"
-        Write-Host "   python train.py --data-dir /content/$LocalSmokeDataDir --output-path results/smoke_gpu.pth --epochs $Epochs --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
+        Write-Host "   python train.py --data-dir /content/$LocalSmokeDataDir --output-path results/smoke_gpu.pth --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
         Write-Host "   colab download --session $SessionName /content/results/smoke_gpu.pth results/smoke_gpu.pth" -ForegroundColor Gray
     }
 
@@ -101,9 +101,9 @@ $bundleFile = "repo_bundle.tar.gz"
 if (Test-Path $bundleFile) { Remove-Item $bundleFile -Force }
 
 if ($SmokeTest) {
-    tar.exe -czf $bundleFile src train.py requirements.txt $LocalSmokeDataDir
+    tar.exe -czf $bundleFile src train.py requirements.txt data/splits $LocalSmokeDataDir
 } else {
-    tar.exe -czf $bundleFile src train.py requirements.txt
+    tar.exe -czf $bundleFile src train.py requirements.txt data/splits
 }
 
 colab upload --session $SessionName $bundleFile /content/repo_bundle.tar.gz
@@ -157,7 +157,7 @@ print('RESUME:TRUE' if has_last else 'RESUME:FALSE')
     }
 
     Write-Host "`n[5/6] Starting real GPU training (legacy_xception)..." -ForegroundColor Yellow
-    $trainCmd = "!cd /content && python train.py --data-dir /content/data/ffpp_faces --save-dir $DriveSaveDir --epochs $Epochs --batch-size $BatchSize $resumeFlag"
+    $trainCmd = "!cd /content && python train.py --data-dir /content/data/ffpp_faces --save-dir $DriveSaveDir --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize $resumeFlag"
     $trainCmd | colab exec --session $SessionName --timeout 0
 
     Write-Host "`nCheckpoints persisted directly to Google Drive: $DriveSaveDir" -ForegroundColor Green
@@ -165,7 +165,7 @@ print('RESUME:TRUE' if has_last else 'RESUME:FALSE')
 } else {
     # SMOKE TEST RUN
     Write-Host "`n[4/6] Running quick smoke test on GPU..." -ForegroundColor Yellow
-    $smokeCmd = "!cd /content && python train.py --data-dir /content/$LocalSmokeDataDir --output-path results/smoke_gpu.pth --epochs $Epochs --batch-size $BatchSize --max-samples 16"
+    $smokeCmd = "!cd /content && python train.py --data-dir /content/$LocalSmokeDataDir --output-path results/smoke_gpu.pth --splits-dir /content/data/splits --epochs $Epochs --batch-size $BatchSize --max-samples 16"
     $smokeCmd | colab exec --session $SessionName --timeout 0
 
     Write-Host "`n[5/6] Downloading smoke test checkpoint..." -ForegroundColor Yellow

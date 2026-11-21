@@ -71,7 +71,7 @@ if ($DryRun) {
     Write-Host "   colab new --session $SessionName --gpu $GpuType" -ForegroundColor Gray
 
     Write-Host "`n2. Repository Code Packaging & Upload:"
-    Write-Host "   tar.exe -czf eval_bundle.tar.gz src scripts/eval_cross.py requirements.txt $(if ($SmokeTest) { $LocalSmokeDataDir } else { '' })" -ForegroundColor Gray
+    Write-Host "   tar.exe -czf eval_bundle.tar.gz src scripts/eval_cross.py requirements.txt data/splits $(if ($SmokeTest) { $LocalSmokeDataDir } else { '' })" -ForegroundColor Gray
     Write-Host "   colab upload --session $SessionName eval_bundle.tar.gz /content/eval_bundle.tar.gz" -ForegroundColor Gray
     Write-Host "   colab exec --session $SessionName (extract tar archive to /content/)" -ForegroundColor Gray
 
@@ -89,12 +89,12 @@ if ($DryRun) {
 
         Write-Host "`n5. Evaluation Execution on GPU:"
         $crossArgs = $CrossDirs -join " "
-        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --output-json /content/results/cross_eval.json --batch-size $BatchSize" -ForegroundColor Gray
+        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --splits-dir /content/data/splits --output-json /content/results/cross_eval.json --batch-size $BatchSize" -ForegroundColor Gray
         Write-Host "   colab download --session $SessionName /content/results/cross_eval.json $OutputJson" -ForegroundColor Gray
     } else {
         Write-Host "`n4. Smoke Test Evaluation Execution on GPU:"
         $crossArgs = $CrossDirs -join " "
-        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --output-json /content/results/cross_smoke.json --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
+        Write-Host "   python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --splits-dir /content/data/splits --output-json /content/results/cross_smoke.json --batch-size $BatchSize --max-samples 16" -ForegroundColor Gray
         Write-Host "   colab download --session $SessionName /content/results/cross_smoke.json $OutputJson" -ForegroundColor Gray
     }
 
@@ -118,9 +118,9 @@ $bundleFile = "eval_bundle.tar.gz"
 if (Test-Path $bundleFile) { Remove-Item $bundleFile -Force }
 
 if ($SmokeTest) {
-    tar.exe -czf $bundleFile src scripts/eval_cross.py requirements.txt $LocalSmokeDataDir
+    tar.exe -czf $bundleFile src scripts/eval_cross.py requirements.txt data/splits $LocalSmokeDataDir
 } else {
-    tar.exe -czf $bundleFile src scripts/eval_cross.py requirements.txt
+    tar.exe -czf $bundleFile src scripts/eval_cross.py requirements.txt data/splits
 }
 
 colab upload --session $SessionName $bundleFile /content/eval_bundle.tar.gz
@@ -172,7 +172,7 @@ $remoteOutputJson = if ($SmokeTest) { "/content/results/cross_smoke.json" } else
 $crossArgs = $CrossDirs -join " "
 $maxSamplesFlag = if ($SmokeTest) { "--max-samples 16" } else { "" }
 
-$evalCmd = "python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --output-json $remoteOutputJson --batch-size $BatchSize $maxSamplesFlag"
+$evalCmd = "python scripts/eval_cross.py --checkpoint $RemoteCheckpoint --ffpp-dir $FfppDir --cross-dirs $crossArgs --splits-dir /content/data/splits --output-json $remoteOutputJson --batch-size $BatchSize $maxSamplesFlag"
 Write-Host "Running remote command: $evalCmd" -ForegroundColor Cyan
 
 colab exec --session $SessionName $evalCmd
