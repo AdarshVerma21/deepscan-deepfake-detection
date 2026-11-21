@@ -114,6 +114,13 @@ def parse_args():
         help="Path to directory containing official split JSON files (default: data/splits).",
     )
     parser.add_argument(
+        "--save-scores",
+        "--save_scores",
+        type=str,
+        default=None,
+        help="Path to save per-video scores CSV for FF++ val and test splits (columns: split, video_id, method, label, score).",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=42,
@@ -172,8 +179,8 @@ def evaluate_dataset(
     device: torch.device,
     batch_size: int = 32,
     num_workers: int = 0,
-) -> Dict[str, any]:
-    """Runs video-level evaluation on a DeepFakeDataset."""
+) -> Tuple[Dict[str, any], Dict[str, float], Dict[str, int]]:
+    """Runs video-level evaluation on a DeepFakeDataset and returns metrics dict, scores, and labels."""
     loader = DataLoader(
         dataset,
         batch_size=batch_size,
@@ -186,7 +193,7 @@ def evaluate_dataset(
     metrics = report(scores, labels)
     summary = dataset.summary()
 
-    return {
+    res = {
         "dataset_name": dataset_name,
         "auc": metrics["auc"],
         "eer": metrics["eer"],
@@ -196,6 +203,7 @@ def evaluate_dataset(
         "fake_videos": summary["fake_videos"],
         "total_frames": summary["total_frames"],
     }
+    return res, scores, labels
 
 
 def main():
@@ -260,12 +268,16 @@ def main():
 
     # 2. In-Dataset Evaluation: FF++ Test Split (Official if available, else error in real mode or random fallback in smoke test)
     ffpp_path = Path(args.ffpp_dir)
+    ffpp_val_ds = None
+    ffpp_test_ds = None
+    ffpp_test_scores: Dict[str, float] = {}
+    ffpp_test_labels: Dict[str, int] = {}
 
     if ffpp_path.exists() and any((ffpp_path / c).exists() for c in ["real", "fake"]):
         print(f"\n[1] Evaluating In-Dataset: FF++ Test Split from {ffpp_path}...")
         if has_official_splits:
             print(f"  [Split Mode] Using OFFICIAL split from '{splits_dir}'...")
-            _, _, ffpp_test_ds = make_official_split(
+            _, ffpp_val_ds, ffpp_test_ds = make_official_split(
                 data_dir=ffpp_path,
                 splits_dir=splits_dir,
                 image_size=image_size,
@@ -282,7 +294,7 @@ def main():
                 sys.exit(1)
 
             print(f"  [Split Mode] Using RANDOM fallback (smoke test mode with max_samples={args.max_samples})...")
-            _, _, ffpp_test_ds = make_split(
+            _, ffpp_val_ds, ffpp_test_ds = make_split(
                 data_dir=ffpp_path,
                 train_ratio=0.70,
                 val_ratio=0.15,
@@ -294,6 +306,8 @@ def main():
 
         if args.max_samples is not None:
             ffpp_test_ds.samples = ffpp_test_ds.samples[:args.max_samples]
+            if ffpp_val_ds is not None:
+                ffpp_val_ds.samples = ffpp_val_ds.samples[:args.max_samples]
 
         if len(ffpp_test_ds) > 0:
             real_samples = [s for s in ffpp_test_ds.samples if s[1] == 0]
@@ -301,7 +315,7 @@ def main():
 
             # 1. Evaluate Overall FF++ In-Dataset Test (Real vs All Fakes)
             print(f"\n  Evaluating FF++ (Overall Test) [{len(real_samples)} real, {len(fake_samples)} fake frames]...")
-            res = evaluate_dataset(
+            res, ffpp_test_scores, ffpp_test_labels = evaluate_dataset(
                 dataset_name="FF++ (Overall Test)",
                 dataset=ffpp_test_ds,
                 model=model,
@@ -330,7 +344,7 @@ def main():
                         samples=real_samples + m_fakes,
                         transform=get_transforms(split="test", image_size=image_size),
                     )
-                    all_eval_results[m_label] = evaluate_dataset(
+                    res, _, _ = evaluate_dataset(
                         dataset_name=m_label,
                         dataset=m_ds,
                         model=model,
@@ -338,6 +352,7 @@ def main():
                         batch_size=args.batch_size,
                         num_workers=args.num_workers,
                     )
+                    all_eval_results[m_label] = res
                 elif not m_fakes:
                     print(f"  [Notice] No test frames found for method '{m}'. Skipping {m_label}.")
 
@@ -364,7 +379,7 @@ def main():
                         samples=held_out_samples,
                         transform=get_transforms(split="test", image_size=image_size),
                     )
-                    all_eval_results[held_name] = evaluate_dataset(
+                    res, _, _ = evaluate_dataset(
                         dataset_name=held_name,
                         dataset=held_out_ds,
                         model=model,
@@ -372,6 +387,7 @@ def main():
                         batch_size=args.batch_size,
                         num_workers=args.num_workers,
                     )
+                    all_eval_results[held_name] = res
 
                 # Evaluate Seen Methods
                 seen_name = "FF++ (Seen Methods)"
@@ -381,7 +397,7 @@ def main():
                         samples=seen_samples,
                         transform=get_transforms(split="test", image_size=image_size),
                     )
-                    all_eval_results[seen_name] = evaluate_dataset(
+                    res, _, _ = evaluate_dataset(
                         dataset_name=seen_name,
                         dataset=seen_ds,
                         model=model,
@@ -389,10 +405,56 @@ def main():
                         batch_size=args.batch_size,
                         num_workers=args.num_workers,
                     )
+                    all_eval_results[seen_name] = res
         else:
             print("  [Warning] FF++ test split has 0 frames.")
+
+        # Save per-video scores for val and test splits if requested
+        if args.save_scores:
+            print(f"\n  [Scores] Evaluating FF++ Val split to save predictions...")
+            val_scores: Dict[str, float] = {}
+            val_labels: Dict[str, int] = {}
+            if ffpp_val_ds is not None and len(ffpp_val_ds) > 0:
+                val_loader = DataLoader(
+                    ffpp_val_ds,
+                    batch_size=args.batch_size,
+                    shuffle=False,
+                    num_workers=args.num_workers,
+                    pin_memory=(device.type == "cuda"),
+                )
+                val_scores, val_labels = evaluate_loader(model=model, dataloader=val_loader, device=device)
+
+            save_csv_path = Path(args.save_scores)
+            save_csv_path.parent.mkdir(parents=True, exist_ok=True)
+            import csv
+
+            def extract_method(video_id: str, label: int) -> str:
+                if label == 0 or video_id.startswith("real_") or video_id == "real":
+                    return "real"
+                for known in ["Deepfakes", "Face2Face", "FaceSwap", "NeuralTextures"]:
+                    if video_id.lower().startswith(known.lower()):
+                        return known
+                if "_" in video_id:
+                    return video_id.split("_")[0]
+                return "fake"
+
+            with open(save_csv_path, "w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(["split", "video_id", "method", "label", "score"])
+                for vid in sorted(val_scores.keys()):
+                    lbl = val_labels[vid]
+                    m = extract_method(vid, lbl)
+                    writer.writerow(["val", vid, m, lbl, f"{val_scores[vid]:.6f}"])
+                for vid in sorted(ffpp_test_scores.keys()):
+                    lbl = ffpp_test_labels[vid]
+                    m = extract_method(vid, lbl)
+                    writer.writerow(["test", vid, m, lbl, f"{ffpp_test_scores[vid]:.6f}"])
+
+            print(f"  [Scores Saved] Successfully wrote per-video scores to: {save_csv_path.resolve()} ({len(val_scores)} val, {len(ffpp_test_scores)} test)")
     else:
         print(f"\n[Notice] FF++ directory '{ffpp_path}' not found. Skipping in-dataset test.")
+        if args.save_scores:
+            print(f"  [Warning] Cannot save FF++ scores: '{ffpp_path}' does not exist.")
 
     # 3. Cross-Dataset Evaluation on each passed folder
     for idx, folder_str in enumerate(args.cross_dirs, start=2):
@@ -407,7 +469,7 @@ def main():
         )
 
         if ds is not None and len(ds) > 0:
-            res = evaluate_dataset(
+            res, _, _ = evaluate_dataset(
                 dataset_name=f"{ds_name} (Cross-Dataset)",
                 dataset=ds,
                 model=model,
@@ -450,11 +512,6 @@ def main():
         "device": str(device),
         "results": all_eval_results,
     }
-
-    with open(out_json_path, "w", encoding="utf-8") as f:
-        json.dump(report_data, f, indent=2)
-
-    print(f"\nResults saved successfully to: {out_json_path.resolve()}")
 
     with open(out_json_path, "w", encoding="utf-8") as f:
         json.dump(report_data, f, indent=2)
