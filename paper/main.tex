@@ -1,6 +1,5 @@
 \documentclass[conference]{IEEEtran}
 \IEEEoverridecommandlockouts
-% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{algorithmic}
@@ -9,7 +8,6 @@
 \usepackage{xcolor}
 \usepackage{booktabs}
 \usepackage{multirow}
-\usepackage{subcaption}
 \usepackage{url}
 
 \def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
@@ -21,11 +19,18 @@
 {\footnotesize \textsuperscript{*}A Rigorous Empirical and Statistical Study on FaceForensics++}
 }
 
-\author{\IEEEauthorblockN{Adarsh Verma}
+\author{
+\IEEEauthorblockN{Adarsh Verma}
 \IEEEauthorblockA{\textit{Department of Computer Science} \\
-\textit{Affiliation/Institution}\\
+\textit{Institution / University Name}\\
 City, Country \\
-email@domain.com}
+email@example.com}
+\and
+\IEEEauthorblockN{Dr. / Prof. [Mentor Name]}
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{Institution / University Name}\\
+City, Country \\
+mentor@example.com}
 }
 
 \maketitle
@@ -35,7 +40,7 @@ The rapid proliferation of hyper-realistic facial manipulation techniques demand
 \end{abstract}
 
 \begin{IEEEkeywords}
-Deepfake Detection, FaceForensics++, Convolutional Neural Networks, Score Fusion, Paired Bootstrap, Cross-Domain Generalization, Visual Robustness, Grad-CAM.
+Deepfake Detection, FaceForensics++, Score Fusion, Paired Bootstrap, Cross-Domain Generalization, Visual Robustness, Grad-CAM.
 \end{IEEEkeywords}
 
 \section{Introduction}
@@ -109,10 +114,10 @@ Table~\ref{tab:main_benchmark} details the in-domain test results across all 698
 \centering
 \caption{Main In-Domain Benchmark on FaceForensics++ Test Split (95\% Bootstrap CIs, $B=2,000$)}
 \label{tab:main_benchmark}
-\small
+\resizebox{\textwidth}{!}{
 \begin{tabular}{lcccccc}
 \toprule
-\textbf{Model / Method} & \textbf{Overall AUC} & \textbf{Overall EER} & \textbf{Deepfakes AUC} & \textbf{Face2Face AUC} & \textbf{FaceSwap AUC} & \textbf{NeuralTextures AUC} \\
+\textbf{Model / Method} & \textbf{Overall AUC (95\% CI)} & \textbf{Overall EER (95\% CI)} & \textbf{Deepfakes AUC} & \textbf{Face2Face AUC} & \textbf{FaceSwap AUC} & \textbf{NeuralTextures AUC} \\
 \midrule
 Legacy Xception & 0.985 (0.976, 0.992) & 0.059 (0.034, 0.079) & 0.993 (0.986, 0.998) & 0.993 (0.986, 0.997) & 0.987 (0.975, 0.996) & 0.966 (0.943, 0.986) \\
 EfficientNet-B4 & 0.983 (0.975, 0.991) & 0.056 (0.036, 0.077) & 0.992 (0.984, 0.998) & 0.991 (0.983, 0.997) & 0.988 (0.972, 0.999) & 0.963 (0.935, 0.985) \\
@@ -121,11 +126,12 @@ EfficientNet-B4 & 0.983 (0.975, 0.991) & 0.056 (0.036, 0.077) & 0.992 (0.984, 0.
 \textbf{Logistic Regression} & 0.987 (0.979, 0.993) & 0.049 (0.029, 0.072) & 0.995 (0.990, 0.999) & 0.995 (0.990, 0.998) & 0.989 (0.977, 0.998) & 0.968 (0.945, 0.988) \\
 \bottomrule
 \end{tabular}
+}
 \end{table*}
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\columnwidth]{figures/fig_main_benchmark.pdf}
+    \includegraphics[width=0.98\columnwidth]{figures/fig_main_benchmark.pdf}
     \caption{In-domain AUC performance across individual manipulation slices with 95\% empirical bootstrap error bars.}
     \label{fig:main_benchmark}
 \end{figure}
@@ -147,48 +153,49 @@ To evaluate generalization to unseen synthesis mechanisms, we train models omitt
 \centering
 \caption{Cross-Manipulation Leave-One-Out (LOCO) Benchmark (Video AUC)}
 \label{tab:holdout_benchmark}
-\small
+\resizebox{\columnwidth}{!}{
 \begin{tabular}{llccc}
 \toprule
 \textbf{Held-Out Fold} & \textbf{Model / Method} & \textbf{Held-Out} & \textbf{Seen} & \textbf{Overall} \\
 \midrule
 \multirow{4}{*}{\textbf{NeuralTextures}} 
-& Legacy Xception & 0.645 & 0.993 & 0.906 \\
+& Xception & 0.645 & 0.993 & 0.906 \\
 & EfficientNet-B4 & 0.734 & 0.993 & 0.928 \\
-& Probability Average & \textbf{0.738} & 0.995 & 0.930 \\
-& Logistic Regression & 0.692 & 0.995 & 0.919 \\
+& Prob. Average & \textbf{0.738} & 0.995 & 0.930 \\
+& Logistic Reg. & 0.692 & 0.995 & 0.919 \\
 \midrule
 \multirow{4}{*}{\textbf{Deepfakes}} 
-& Legacy Xception & 0.916 & 0.981 & 0.965 \\
+& Xception & 0.916 & 0.981 & 0.965 \\
 & EfficientNet-B4 & 0.921 & 0.978 & 0.964 \\
-& Probability Average & \textbf{0.938} & 0.984 & 0.973 \\
-& Logistic Regression & 0.934 & 0.984 & 0.971 \\
+& Prob. Average & \textbf{0.938} & 0.984 & 0.973 \\
+& Logistic Reg. & 0.934 & 0.984 & 0.971 \\
 \midrule
 \multirow{4}{*}{\textbf{FaceSwap}} 
-& Legacy Xception & 0.414 & 0.984 & 0.842 \\
+& Xception & 0.414 & 0.984 & 0.842 \\
 & EfficientNet-B4 & \textbf{0.477} & 0.984 & 0.858 \\
-& Probability Average & 0.456 & 0.986 & 0.854 \\
-& Logistic Regression & 0.420 & 0.985 & 0.845 \\
+& Prob. Average & 0.456 & 0.986 & 0.854 \\
+& Logistic Reg. & 0.420 & 0.985 & 0.845 \\
 \midrule
 \multirow{4}{*}{\textbf{Face2Face}} 
-& Legacy Xception & 0.768 & 0.977 & 0.925 \\
+& Xception & 0.768 & 0.977 & 0.925 \\
 & EfficientNet-B4 & 0.803 & 0.978 & 0.934 \\
-& Probability Average & \textbf{0.805} & 0.983 & 0.939 \\
-& Logistic Regression & 0.803 & 0.982 & 0.937 \\
+& Prob. Average & \textbf{0.805} & 0.983 & 0.939 \\
+& Logistic Reg. & 0.803 & 0.982 & 0.937 \\
 \midrule
 \midrule
 \multirow{4}{*}{\textbf{Mean over Folds}} 
-& Legacy Xception & 0.686 & 0.984 & 0.909 \\
+& Xception & 0.686 & 0.984 & 0.909 \\
 & EfficientNet-B4 & \textbf{0.733} & 0.983 & 0.921 \\
-& Probability Average & \textbf{0.734} & 0.987 & 0.924 \\
-& Logistic Regression & 0.712 & 0.987 & 0.918 \\
+& Prob. Average & \textbf{0.734} & 0.987 & 0.924 \\
+& Logistic Reg. & 0.712 & 0.987 & 0.918 \\
 \bottomrule
 \end{tabular}
+}
 \end{table}
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\columnwidth]{figures/fig_holdout_generalization.pdf}
+    \includegraphics[width=0.98\columnwidth]{figures/fig_holdout_generalization.pdf}
     \caption{Cross-manipulation transfer comparison: Held-Out AUC (unseen method) versus Seen AUC (in-domain methods).}
     \label{fig:holdout_benchmark}
 \end{figure}
@@ -206,7 +213,7 @@ To benchmark resilience to real-world communication channel degradation, we test
 \centering
 \caption{Model and Ensemble Robustness under Visual Perturbations (Video-Level AUC)}
 \label{tab:robustness}
-\small
+\resizebox{\textwidth}{!}{
 \begin{tabular}{lccccccccc}
 \toprule
 \textbf{Model / Method} & \textbf{Clean} & \textbf{JPEG Q90} & \textbf{JPEG Q50} & \textbf{JPEG Q30} & \textbf{Blur $\sigma=1$} & \textbf{Blur $\sigma=2$} & \textbf{Noise $\sigma=0.02$} & \textbf{Noise $\sigma=0.05$} & \textbf{Downscale 2$\times$} \\
@@ -218,11 +225,12 @@ Probability Average & 0.483 & 0.486 & 0.485 & 0.487 & 0.480 & 0.488 & 0.483 & 0.
 Logistic Regression & 0.483 & 0.485 & 0.485 & 0.486 & 0.482 & 0.489 & 0.483 & 0.487 & 0.483 \\
 \bottomrule
 \end{tabular}
+}
 \end{table*}
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\columnwidth]{figures/fig_robustness_curves.pdf}
+    \includegraphics[width=0.98\columnwidth]{figures/fig_robustness_curves.pdf}
     \caption{Model degradation curves across visual perturbations.}
     \label{fig:robustness_curves}
 \end{figure}
@@ -247,6 +255,9 @@ While DeepScan provides rigorous empirical benchmarks, several limitations must 
 
 \section{Conclusion}
 In this paper, we introduced DeepScan to rigorously evaluate deepfake detection architectures under statistical, out-of-domain, and robustness benchmarks. Through paired bootstrap hypothesis testing, we statistically proved ($p < 0.05$) that validation-calibrated score fusion outperforms single convolutional backbones. Cross-manipulation LOCO evaluations revealed that EfficientNet-B4 generalizes significantly better than Xception, while identifying FaceSwap as an acute cross-domain vulnerability. Finally, perturbation testing revealed extreme susceptibility to high-frequency corruptions, underscoring the necessity of perturbation-invariant training for production-grade forensic systems.
+
+\section*{Acknowledgment}
+The author would like to express sincere gratitude to Prof./Dr. [Mentor Name] for their invaluable guidance, constructive feedback, and continuous support throughout this research.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
