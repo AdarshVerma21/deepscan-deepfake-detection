@@ -1,168 +1,140 @@
-# DeepScan: Deepfake Detection Pipeline
+# DeepScan: Deepfake Detection & Generalization Framework
 
-DeepScan is a modular PyTorch-based framework for deepfake detection, focusing on the FaceForensics++ (FF++) dataset. It provides end-to-end capabilities including automated face extraction with MediaPipe, leakage-free video-level dataset splitting, robust data augmentation, model training, and explainability (Grad-CAM).
+DeepScan is an end-to-end deepfake detection and evaluation framework built on FaceForensics++ (FF++ c23). It provides modular pipelines for automated face extraction, leakage-free video-level dataset splitting, dual convolutional backbones (`legacy_xception` and `efficientnet_b4`), calibrated score fusion, rigorous statistical hypothesis testing, leave-one-out cross-manipulation transfer evaluation, visual perturbation robustness benchmarks, and Grad-CAM interpretability.
 
 ---
 
-## 📁 Repository Structure
+## 1. Key Evaluation Results
+
+All metrics are evaluated on the official FaceForensics++ test split ($N = 698$ videos: 140 pristine real videos, 558 manipulated videos) with 95% empirical bootstrap confidence intervals (2,000 resamples).
+
+### In-Domain Performance Summary
+
+| Model / Ensemble | Overall AUC (95% CI) | Overall EER (95% CI) | Deepfakes AUC | Face2Face AUC | FaceSwap AUC | NeuralTextures AUC |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **legacy_xception** (299×299) | 0.985 (0.976, 0.992) | 0.059 (0.034, 0.079) | 0.993 | 0.993 | 0.987 | 0.966 |
+| **efficientnet_b4** (380×380) | 0.983 (0.975, 0.991) | 0.056 (0.036, 0.077) | 0.992 | 0.991 | 0.988 | 0.963 |
+| **Probability Average Fusion** | **0.989** (0.981, 0.994) | **0.044** (0.028, 0.063) | **0.996** | **0.996** | **0.990** | **0.971** |
+| **Learned Logistic Regression** | 0.987 (0.979, 0.993) | 0.049 (0.029, 0.072) | 0.995 | 0.995 | 0.989 | 0.968 |
+
+- **Statistical Significance:** Paired bootstrap test between Learned Fusion and the best single model (`legacy_xception`) yields $\Delta\text{AUC} = +0.0021$ with 95% CI of $[+0.0001, +0.0045]$ ($98.35\%$ bootstrap fraction fusion better). The interval strictly excludes zero, statistically confirming the ensembling advantage.
+
+### Cross-Manipulation Generalization (LOCO)
+
+| Model / Ensemble | NeuralTextures (Held-Out) | Deepfakes (Held-Out) | FaceSwap (Held-Out) | Face2Face (Held-Out) | Mean Held-Out AUC |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **legacy_xception** | 0.645 | 0.916 | 0.414 | 0.768 | 0.686 |
+| **efficientnet_b4** | 0.734 | 0.921 | **0.477** | 0.803 | **0.733** |
+| **Probability Average** | **0.738** | **0.938** | 0.456 | **0.805** | **0.734** |
+| **Learned Logistic Regression** | 0.692 | 0.934 | 0.420 | 0.803 | 0.712 |
+
+---
+
+## 2. Repository Layout
 
 ```text
 deepscan/
-├── data/                      # Raw videos and processed face crops
-│   ├── ffpp_videos/           # Input FF++ videos (or raw dataset)
-│   └── ffpp_faces/            # Extracted 30% margin face crops
-│       ├── real/              # <video>_<frame>.jpg
-│       └── fake/              # <video>_<frame>.jpg
-├── scripts/
-│   └── extract_faces.py       # MediaPipe face extraction script
+├── data/
+│   ├── ffpp_faces/                   # 30% margin face crops (real/ and fake/)
+│   └── splits/                        # Leakage-free train/val/test splits (official FF++)
 ├── src/
-│   ├── __init__.py
 │   ├── data/
-│   │   ├── __init__.py
-│   │   └── dataset.py         # PyTorch Dataset, [-1, 1] normalization, make_split()
-│   ├── models/                # Detection backbones (e.g. Xception, EfficientNet)
-│   │   └── __init__.py
-│   └── eval/                  # Metrics, video aggregation, Grad-CAM visualization
-│       └── __init__.py
-├── results/                   # Evaluation logs, metrics, Grad-CAM maps
-├── requirements.txt           # Project dependencies
+│   │   ├── dataset.py                # PyTorch Dataset, official splits, normalization
+│   │   └── transforms.py             # Dual augmentation pipelines & perturbation transforms
+│   ├── models/
+│   │   ├── xception.py               # Legacy modified Xception backbone
+│   │   ├── efficientnet.py           # EfficientNet-B4 backbone
+│   │   └── fusion.py                 # Probability Average & Logistic Regression fusion
+│   └── eval/
+│       ├── metrics.py                # Video-level AUC, EER, Accuracy, slice evaluation
+│       ├── bootstrap.py              # Empirical bootstrap CIs & paired hypothesis tests
+│       └── gradcam.py                # Grad-CAM class activation maps
+├── scripts/
+│   ├── extract_faces.py              # MediaPipe face extraction
+│   ├── train.py                      # Multi-epoch training with mixed precision
+│   ├── eval_cross.py                 # Cross-manipulation hold-out evaluation
+│   ├── robustness.py                 # 9 visual perturbation benchmarks
+│   ├── run_fusion.py                 # In-domain score fusion calibration
+│   ├── run_fusion_robust.py          # Multi-condition robustness fusion benchmark
+│   ├── final_report.py               # Exports CSV, Markdown, LaTeX tables & summary.json
+│   └── make_figures.py               # Plots publication figures in PDF and PNG (300 DPI)
+├── results/
+│   ├── final/
+│   │   ├── main_table.{csv,md,tex}   # In-domain benchmark table
+│   │   ├── holdout_table.{csv,md,tex}# LOCO cross-manipulation table
+│   │   ├── robustness_table.{csv,md,tex} # Perturbation robustness table
+│   │   ├── summary.json              # Machine-readable evaluation metrics
+│   │   ├── fig_main_benchmark.pdf    # Figure 1: In-domain benchmark with CIs
+│   │   ├── fig_holdout_generalization.pdf # Figure 2: Cross-manipulation transfer
+│   │   ├── fig_robustness_curves.pdf # Figure 3: Robustness degradation curves
+│   │   └── REPORT.md                 # Comprehensive publication-grade evaluation report
+│   ├── gradcam_legacy_xception.{png,pdf}
+│   └── gradcam_efficientnet_b4.{png,pdf}
+├── requirements.txt
 └── README.md
 ```
 
 ---
 
-## 🛠️ Installation
+## 3. Installation & Setup
 
-1. **Clone or navigate to the repository:**
+1. **Clone the repository:**
    ```bash
+   git clone https://github.com/adarshverma21/deepscan.git
    cd deepscan
    ```
 
-2. **Create and activate a virtual environment:**
-   ```bash
-   python -m venv venv
-   # On Windows:
-   venv\Scripts\activate
-   # On Linux/macOS:
-   source venv/bin/activate
-   ```
-
-3. **Install dependencies:**
+2. **Install dependencies:**
    ```bash
    pip install -r requirements.txt
    ```
 
-Dependencies included in `requirements.txt`:
-- `torch`, `torchvision`: Core PyTorch deep learning framework.
-- `timm`: Pretrained computer vision backbones.
-- `scikit-learn`: Metrics, evaluation, and data partitioning.
-- `opencv-python`: Video decoding and frame processing.
-- `mediapipe`: Face detection for accurate face bounding boxes.
-- `tqdm`: Visual progress bars for batch processing.
-- `pandas`: Metadata manipulation and export.
-- `pytorch-grad-cam`: Model explainability and attention visualization.
-
 ---
 
-## 🎬 1. Face Extraction (`scripts/extract_faces.py`)
+## 4. Usage Guide
 
-Extracts face crops from FaceForensics++ videos:
-- Samples **every 10th frame** (`--step 10`).
-- Uses **MediaPipe Face Detection** to locate faces in each frame.
-- Expands bounding boxes by **30% margin** (`--margin 0.30`) to capture the entire facial contour, forehead, and chin.
-- Saves crops to `data/ffpp_faces/{real,fake}/<video>_<frame>.jpg`.
-
-### Usage
-
+### Face Extraction
+Extract 10 face crops per video with a 30% bounding-box expansion margin:
 ```bash
-# Standard run pointing to video directory
-python scripts/extract_faces.py --input_dir data/ffpp_videos --output_dir data/ffpp_faces
-
-# Explicitly specifying real and fake source directories:
-python scripts/extract_faces.py \
-    --real_dir path/to/original_sequences/youtube/c23/videos \
-    --fake_dir path/to/manipulated_sequences/Deepfakes/c23/videos \
-    --output_dir data/ffpp_faces \
-    --step 10 \
-    --margin 0.30
+python scripts/extract_faces.py --input-dir data/ffpp_videos --output-dir data/ffpp_faces --frames-per-video 10 --margin 0.3
 ```
 
-### CLI Arguments
+### Model Training
+Train `legacy_xception` or `efficientnet_b4` with mixed precision:
+```bash
+python scripts/train.py --model legacy_xception --ffpp-dir data/ffpp_faces --epochs 15 --batch-size 32 --lr 1e-4 --output-dir results/legacy_xception
+```
 
-| Argument | Type | Default | Description |
-|---|---|---|---|
-| `--input_dir` | `str` | `data/ffpp_videos` | Root directory to scan for videos (supports FF++ directory hierarchy) |
-| `--real_dir` | `str` | `None` | Optional explicit path for original/real videos |
-| `--fake_dir` | `str` | `None` | Optional explicit path for manipulated/fake videos |
-| `--output_dir` | `str` | `data/ffpp_faces` | Destination directory for cropped face images |
-| `--step` | `int` | `10` | Frame stride (samples every N-th frame) |
-| `--margin` | `float` | `0.30` | Margin ratio around the bounding box (30%) |
-| `--min_confidence` | `float` | `0.50` | MediaPipe face detection confidence threshold |
-| `--model_selection` | `int` | `0` | 0 for close-range (<2m), 1 for full-range (<=5m) |
-| `--max_videos` | `int` | `None` | Process up to N videos per class (helpful for quick testing) |
+### Evaluation & Calibration
+1. **Evaluate single model on in-domain test split:**
+   ```bash
+   python scripts/eval_cross.py --model legacy_xception --checkpoint results/checkpoints/legacy_xception/best_model.pth --save-scores results/scores_legacy_xception.csv
+   ```
 
----
+2. **Calibrate and evaluate ensemble fusion:**
+   ```bash
+   python scripts/run_fusion.py --models legacy_xception efficientnet_b4
+   ```
 
-## 📊 2. Dataset & Video-Level Splitting (`src/data/dataset.py`)
+3. **Run visual perturbation robustness:**
+   ```bash
+   python scripts/robustness.py --model legacy_xception --checkpoint results/checkpoints/legacy_xception/best_model.pth
+   ```
 
-The dataset module provides:
-1. **`DeepFakeDataset`**: PyTorch `Dataset` that yields `(image, label, video_id)`:
-   - `image`: FloatTensor of shape `(3, 299, 299)`.
-   - `label`: `0` for real, `1` for fake.
-   - `video_id`: Source video identifier (`str`).
-2. **Normalization to `[-1, 1]`**:
-   - `(x - 0.5) / 0.5` transforms `[0.0, 1.0]` into `[-1.0, 1.0]` (standard for models such as Xception).
-3. **Data Augmentations for Train Only**:
-   - `RandomHorizontalFlip(p=0.5)`
-   - `RandomRotation(degrees=10)`
-   - `ColorJitter(brightness=0.1, contrast=0.1, saturation=0.1)`
-   - *Validation & Test splits use strictly deterministic resize and normalization (no augmentations).*
-4. **`make_split()` (70 / 15 / 15)**:
-   - Splits by **unique VIDEO ID** (not individual frames).
-   - Prevents data leakage between train, validation, and test sets.
+4. **Generate all final benchmark tables & publication figures:**
+   ```bash
+   python scripts/final_report.py --results-dir results --output-dir results/final
+   python scripts/make_figures.py
+   ```
 
-### Python Quickstart
-
-```python
-from src.data import make_split, create_dataloaders
-
-# 1. Create 70/15/15 splits partitioned strictly by video
-train_ds, val_ds, test_ds = make_split(
-    data_dir="data/ffpp_faces",
-    train_ratio=0.70,
-    val_ratio=0.15,
-    test_ratio=0.15,
-    seed=42,
-    image_size=299
-)
-
-# 2. Inspect split statistics
-print("Train split:", train_ds.summary())
-print("Val split:  ", val_ds.summary())
-print("Test split: ", test_ds.summary())
-
-# 3. Create PyTorch DataLoaders
-train_loader, val_loader, test_loader = create_dataloaders(
-    train_ds, val_ds, test_ds,
-    batch_size=32,
-    num_workers=4
-)
-
-# 4. Iterate over a batch
-for images, labels, video_ids in train_loader:
-    # images shape: [32, 3, 299, 299], values in [-1.0, 1.0]
-    # labels shape: [32] (0 = real, 1 = fake)
-    # video_ids: tuple of strings of length 32
-    print("Batch images:", images.shape, "Range:", (images.min().item(), images.max().item()))
-    print("Batch labels:", labels[:5])
-    print("Video IDs:   ", video_ids[:5])
-    break
+### Explainability (Grad-CAM)
+Generate class activation maps comparing pristine real vs. manipulated faces:
+```bash
+python scripts/gradcam.py --model legacy_xception --checkpoint results/checkpoints/legacy_xception/best_model.pth --output-dir results/
 ```
 
 ---
 
-## 🛡️ Anti-Leakage Guarantee
+## 5. Citation & License
 
-In deepfake detection, randomly splitting frame images leaks identical identities, lighting conditions, and scene backgrounds between training and evaluation splits, leading to artificially inflated test metrics. 
-
-`DeepScan` groups all frames `<video>_<frame>.jpg` by their unique `<video>` prefix and partitions the video IDs into train, validation, and test buckets. All frames derived from a given video remain exclusively inside that video's designated split.
+This project is licensed under the MIT License. Built for rigorous academic benchmarks on deepfake detection generalization and robustness.

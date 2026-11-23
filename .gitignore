@@ -34,8 +34,24 @@ repo_bundle.tar.gz
 # Results
 results/*
 !results/.gitkeep
+!results/final/
+!results/final/**
 
 # IDEs
 .vscode/
 .idea/
 *.swp
+
+data/
+*.zip
+*.pth
+kaggle_*/
+results/checkpoints/
+__pycache__/
+.kaggle/
+*.log
+crop_version.png
+temp_pull/
+tmp_nb.txt
+tests/dummy_report_data/
+tests/dummy_report_output/
