@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeepScan: Deepfake Detection Forensic Portal (FastAPI)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        darkBg: '#090d16',
+                        cardBg: '#131b2e',
+                        cardBorder: '#1e293b',
+                        accentBlue: '#38bdf8',
+                        accentIndigo: '#818cf8',
+                        accentGreen: '#22c55e',
+                        accentRed: '#ef4444',
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- KaTeX for IEEE Scientific Math Rendering -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #090d16; color: #f8fafc; }
+        code, pre { font-family: 'JetBrains Mono', monospace; }
+        .gradient-text {
+            background: linear-gradient(90deg, #38bdf8, #818cf8, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .metric-card {
+            background-color: #131b2e;
+            border: 1px solid #1e293b;
+            border-radius: 0.75rem;
+            padding: 1rem;
+            text-align: center;
+        }
+        .active-tab {
+            background-color: #2563eb;
+            color: #ffffff !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white">
+
+    <!-- Top IEEE Header -->
+    <header class="border-b border-cardBorder bg-[#0b1120]/80 backdrop-blur sticky top-0 z-50 px-6 py-3">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold bg-blue-600 text-white tracking-wide uppercase">
+                    IEEE Conference Demo
+                </span>
+                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800">
+                    FastAPI Engine Active
+                </span>
+            </div>
+            <div class="flex items-center gap-3 text-xs text-slate-400">
+                <a href="/api/download/college-report-docx" class="hover:text-emerald-400 text-emerald-300 bg-emerald-950/60 border border-emerald-800/80 px-2.5 py-1 rounded flex items-center gap-1 font-mono transition">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i> College Report (.docx)
+                </a>
+                <a href="/report" target="_blank" class="hover:text-amber-400 text-amber-300 bg-amber-950/60 border border-amber-800/80 px-2.5 py-1 rounded flex items-center gap-1 font-mono transition">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print Report (PDF)
+                </a>
+                <a href="/docs" target="_blank" class="hover:text-sky-400 flex items-center gap-1 font-mono transition">
+                    <i data-lucide="terminal" class="w-3.5 h-3.5"></i> Swagger API (/docs)
+                </a>
+                <a href="/api/download/paper" class="hover:text-sky-400 flex items-center gap-1 font-mono transition">
+                    <i data-lucide="file-archive" class="w-3.5 h-3.5"></i> Paper Package (.zip)
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <div class="max-w-7xl mx-auto px-6 py-6 w-full flex-1">
+        <!-- Title & Subtitle -->
+        <div class="mb-5">
+            <h1 class="text-3xl md:text-4xl font-extrabold gradient-text tracking-tight">
+                DeepScan: Multi-Model Deepfake Detection & Generalization
+            </h1>
+            <p class="text-slate-400 text-sm md:text-base mt-1.5">
+                Interactive Forensic Playground, Generalization Benchmarks, and Grad-CAM Explainability on FaceForensics++ (c23)
+            </p>
+            <!-- Live Status Pill Bar -->
+            <div class="flex flex-wrap items-center gap-3 mt-3 text-xs bg-cardBg border border-cardBorder px-4 py-2 rounded-lg text-slate-300">
+                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> <strong class="text-white">FastAPI Pipeline:</strong> Operational (Port 8000)</span>
+                <span class="text-slate-600">|</span>
+                <span><strong class="text-sky-400">Dual Backbones:</strong> Legacy Xception (299×299) + EfficientNet-B4 (320×320)</span>
+                <span class="text-slate-600">|</span>
+                <span><strong class="text-purple-400">Top Metric:</strong> 0.989 AUC (Avg Fusion)</span>
+                <span class="text-slate-600">|</span>
+                <span><strong class="text-amber-400">Bootstrap Rigor:</strong> B=2,000 (p &lt; 0.05)</span>
+            </div>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <div class="flex border-b border-cardBorder mb-6 overflow-x-auto gap-2">
+            <button onclick="switchTab('tab1')" id="btn-tab1" class="tab-btn active-tab px-4 py-2.5 rounded-t-lg font-semibold text-sm flex items-center gap-2 transition text-slate-300 hover:text-white">
+                <i data-lucide="microscope" class="w-4 h-4"></i> 1. Live Scanner & Stress-Tester
+            </button>
+            <button onclick="switchTab('tab2')" id="btn-tab2" class="tab-btn px-4 py-2.5 rounded-t-lg font-semibold text-sm flex items-center gap-2 transition text-slate-400 hover:text-white">
+                <i data-lucide="bar-chart-3" class="w-4 h-4"></i> 2. Research Benchmarks & Empirical Proofs
+            </button>
+            <button onclick="switchTab('tab3')" id="btn-tab3" class="tab-btn px-4 py-2.5 rounded-t-lg font-semibold text-sm flex items-center gap-2 transition text-slate-400 hover:text-white">
+                <i data-lucide="line-chart" class="w-4 h-4"></i> 3. Publication Figures (300 DPI)
+            </button>
+            <button onclick="switchTab('tab4')" id="btn-tab4" class="tab-btn px-4 py-2.5 rounded-t-lg font-semibold text-sm flex items-center gap-2 transition text-slate-400 hover:text-white">
+                <i data-lucide="file-text" class="w-4 h-4"></i> 4. IEEE Paper & Defense Q&A
+            </button>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- TAB 1: Live Scanner & Stress-Tester -->
+        <!-- ================================================================= -->
+        <div id="tab1" class="tab-content">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+                <!-- Left Column: Input Selection & Perturbations (5 cols) -->
+                <div class="lg:col-span-5 space-y-5">
+                    
+                    <!-- Input Selection Card -->
+                    <div class="bg-cardBg border border-cardBorder rounded-xl p-5 shadow-lg">
+                        <h2 class="text-base font-bold text-white flex items-center gap-2 mb-3">
+                            <i data-lucide="image" class="w-4 h-4 text-sky-400"></i> 1. Select Input Face
+                        </h2>
+
+                        <!-- Radio Input Mode -->
+                        <div class="flex gap-4 mb-4 text-xs font-semibold">
+                            <label class="flex items-center gap-1.5 cursor-pointer text-slate-200">
+                                <input type="radio" name="input_mode" value="benchmark" checked onchange="toggleInputMode('benchmark')" class="text-blue-600 focus:ring-0">
+                                Choose Benchmark Sample
+                            </label>
+                            <label class="flex items-center gap-1.5 cursor-pointer text-slate-400 hover:text-slate-200">
+                                <input type="radio" name="input_mode" value="custom" onchange="toggleInputMode('custom')" class="text-blue-600 focus:ring-0">
+                                Upload Custom Image
+                            </label>
+                        </div>
+
+                        <!-- Benchmark Selector -->
+                        <div id="benchmark-selector-box" class="space-y-2">
+                            <label class="text-xs text-slate-400 font-medium">Select Verified Test Sample:</label>
+                            <select id="benchmark-sample" onchange="runInference()" class="w-full bg-[#0b1120] border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500">
+                                <option value="real_pristine">🟢 Pristine Real (FaceForensics++ c23 Benchmark)</option>
+                                <option value="real_studio">🟢 Pristine Real 2 (Broadcast Studio Subject)</option>
+                                <option value="deepfakes">🔴 Deepfakes (Autoencoder Face Swap)</option>
+                                <option value="face2face">🔴 Face2Face (Neural Facial Reenactment)</option>
+                                <option value="faceswap">🔴 FaceSwap (3D Graphics Mesh Blending)</option>
+                                <option value="neuraltextures">🔴 NeuralTextures (Neural Texture Rendering)</option>
+                                <option value="real_compressed_edgecase">⚠️ High-Compression Real (Edge-Case Noise - Video 000)</option>
+                            </select>
+                        </div>
+
+                        <!-- Custom Upload Box -->
+                        <div id="custom-upload-box" class="hidden space-y-3">
+                            <div id="drop-zone" class="border-2 border-dashed border-slate-700 hover:border-sky-500 rounded-lg p-5 text-center cursor-pointer transition bg-[#0b1120]">
+                                <i data-lucide="upload-cloud" class="w-8 h-8 mx-auto text-slate-400 mb-1"></i>
+                                <p class="text-xs text-slate-300 font-medium">Drag & drop your face photo here, or <span class="text-sky-400 underline">browse</span></p>
+                                <p class="text-[10px] text-slate-500 mt-0.5">Supports PNG, JPG, JPEG (Automated 30% margin face extraction)</p>
+                                <input type="file" id="file-input" accept="image/*" class="hidden" onchange="handleFileUpload(event)">
+                            </div>
+                            <div id="upload-status" class="text-xs font-mono"></div>
+                            <div id="force-ood-container" class="hidden text-xs bg-amber-950/40 border border-amber-800/60 p-2.5 rounded-lg text-amber-300">
+                                <label class="flex items-center gap-2 cursor-pointer font-medium">
+                                    <input type="checkbox" id="force-ood" onchange="runInference()" class="text-amber-500 rounded">
+                                    Force Out-of-Distribution analysis anyway (Experimental)
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Real-Time Robustness Stress-Tester -->
+                        <div class="mt-4 border-t border-cardBorder pt-3">
+                            <details class="group">
+                                <summary class="flex justify-between items-center font-semibold text-xs text-slate-300 cursor-pointer list-none py-1">
+                                    <span class="flex items-center gap-1.5 text-amber-400">
+                                        <i data-lucide="zap" class="w-3.5 h-3.5"></i> Robustness Stress-Tester (Perturbations)
+                                    </span>
+                                    <span class="text-slate-500 group-open:rotate-180 transition-transform">▼</span>
+                                </summary>
+                                <div class="space-y-3 pt-3 text-xs">
+                                    <div>
+                                        <label class="text-slate-400 block mb-1">Perturbation Type:</label>
+                                        <select id="pert-type" onchange="updatePertControls(); runInference();" class="w-full bg-[#0b1120] border border-slate-700 rounded px-2.5 py-1.5 text-slate-200">
+                                            <option value="Clean (No Perturbation)">Clean (No Perturbation)</option>
+                                            <option value="JPEG Compression">JPEG Compression</option>
+                                            <option value="Gaussian Blur">Gaussian Blur</option>
+                                            <option value="Gaussian Noise">Gaussian Noise</option>
+                                            <option value="Spatial Downscale">Spatial Downscale</option>
+                                        </select>
+                                    </div>
+                                    <div id="slider-jpeg" class="hidden space-y-1">
+                                        <div class="flex justify-between text-slate-400"><span>Quality Factor:</span><span id="val-jpeg" class="font-mono text-sky-400">50</span></div>
+                                        <input type="range" id="param-jpeg" min="10" max="95" step="5" value="50" oninput="document.getElementById('val-jpeg').innerText=this.value" onchange="runInference()" class="w-full">
+                                    </div>
+                                    <div id="slider-blur" class="hidden space-y-1">
+                                        <div class="flex justify-between text-slate-400"><span>Blur Radius (σ):</span><span id="val-blur" class="font-mono text-sky-400">1.5</span></div>
+                                        <input type="range" id="param-blur" min="0.5" max="3.0" step="0.25" value="1.5" oninput="document.getElementById('val-blur').innerText=this.value" onchange="runInference()" class="w-full">
+                                    </div>
+                                    <div id="slider-noise" class="hidden space-y-1">
+                                        <div class="flex justify-between text-slate-400"><span>Noise Std Dev:</span><span id="val-noise" class="font-mono text-sky-400">0.05</span></div>
+                                        <input type="range" id="param-noise" min="0.01" max="0.10" step="0.01" value="0.05" oninput="document.getElementById('val-noise').innerText=this.value" onchange="runInference()" class="w-full">
+                                    </div>
+                                    <div id="slider-downscale" class="hidden space-y-1">
+                                        <div class="flex justify-between text-slate-400"><span>Downscaling Factor:</span><span id="val-down" class="font-mono text-sky-400">2x</span></div>
+                                        <input type="range" id="param-down" min="2" max="8" step="2" value="2" oninput="document.getElementById('val-down').innerText=this.value + 'x'" onchange="runInference()" class="w-full">
+                                    </div>
+                                </div>
+                            </details>
+                        </div>
+                    </div>
+
+                    <!-- Input Image Preview Cards -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="bg-cardBg border border-cardBorder rounded-xl p-3 text-center">
+                            <span class="text-[11px] font-semibold text-slate-400 block mb-2">Original Input Face</span>
+                            <div class="aspect-square bg-[#0b1120] rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
+                                <img id="img-original" src="/api/sample-image/real_pristine" alt="Original" class="w-full h-full object-cover">
+                            </div>
+                        </div>
+                        <div class="bg-cardBg border border-cardBorder rounded-xl p-3 text-center">
+                            <span class="text-[11px] font-semibold text-slate-400 block mb-2" id="lbl-active-img">Active: Clean</span>
+                            <div class="aspect-square bg-[#0b1120] rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
+                                <img id="img-active" src="/api/sample-image/real_pristine" alt="Active" class="w-full h-full object-cover">
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Right Column: Results & Fusion Engine (7 cols) -->
+                <div class="lg:col-span-7 space-y-5">
+                    
+                    <div class="bg-cardBg border border-cardBorder rounded-xl p-5 shadow-lg relative min-h-[460px]">
+                        
+                        <!-- Loading Overlay -->
+                        <div id="loading-overlay" class="hidden absolute inset-0 bg-[#090d16]/80 backdrop-blur-sm z-20 flex flex-col items-center justify-center rounded-xl">
+                            <div class="w-8 h-8 border-3 border-blue-500 border-t-transparent rounded-full animate-spin mb-2"></div>
+                            <span class="text-xs text-slate-300 font-mono tracking-wide">Evaluating Dual Backbones...</span>
+                        </div>
+
+                        <!-- Top Title & Strategy Switcher -->
+                        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                            <h2 class="text-base font-bold text-white flex items-center gap-2">
+                                <i data-lucide="cpu" class="w-4 h-4 text-purple-400"></i> 2. Inference & Ensemble Fusion Engine
+                            </h2>
+                            <div class="flex items-center gap-2 text-xs">
+                                <span class="text-slate-400">Decision Rule:</span>
+                                <select id="decision-rule" onchange="runInference()" class="bg-[#0b1120] border border-slate-700 rounded px-2 py-1 text-slate-200 font-medium">
+                                    <option value="avg">Probability Average Fusion (Top AUC: 0.989)</option>
+                                    <option value="lr">Prior-Calibrated Logistic Regression (τ = 0.62)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Gatekeeper Alert (Shown when non-face uploaded) -->
+                        <div id="gatekeeper-alert" class="hidden mb-5 bg-[#1e293b] border-l-4 border-amber-500 rounded-lg p-4">
+                            <div class="text-xs font-bold text-amber-400 uppercase tracking-wider">Forensic Gatekeeper • Invalid Domain</div>
+                            <div class="text-lg font-bold text-amber-500 mt-0.5">NO HUMAN FACE DETECTED</div>
+                            <p class="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                                DeepScan neural architectures are <strong>facial manipulation detectors</strong> trained on real vs synthesized human faces (FaceForensics++). They inspect sub-pixel blending seams and facial landmarks.
+                            </p>
+                            <div class="bg-[#0f172a] rounded p-2.5 mt-2.5 text-[11px] text-slate-300">
+                                <strong>Why did a stick figure / drawing look "Real" to raw models?</strong><br>
+                                Deepfake detectors specifically search for <em>face-swap / reenactment synthesis artifacts</em>. A stick figure or non-human drawing has <strong>zero facial manipulation artifacts</strong>. An unguided model evaluates the lack of synthesis seams as "unmanipulated" (i.e. Real).
+                            </div>
+                            <p class="text-xs text-sky-400 mt-2 font-medium">
+                                👉 Please upload a photo with a visible human face, or check <em>'Force Out-of-Distribution analysis'</em> to test raw network activations.
+                            </p>
+                        </div>
+
+                        <!-- Verdict Card -->
+                        <div id="verdict-card" class="border-l-4 border-emerald-500 bg-[#0f172a] rounded-lg p-4 mb-5">
+                            <div class="flex items-center justify-between">
+                                <div id="verdict-rule-title" class="text-xs font-bold uppercase tracking-wider text-slate-400">
+                                    Probability Average Ensemble Verdict
+                                </div>
+                                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[11px] font-mono bg-blue-950 text-sky-400 border border-blue-800">
+                                    <i data-lucide="zap" class="w-3 h-3 text-amber-400"></i> Latency: <strong id="latency-val" class="text-white">-- ms</strong>
+                                </span>
+                            </div>
+                            <div id="verdict-text" class="text-2xl md:text-3xl font-extrabold text-emerald-400 mt-0.5">
+                                PRISTINE REAL
+                            </div>
+                            <div class="text-sm text-slate-200 mt-1 font-mono">
+                                Confidence: <strong id="verdict-conf" class="text-white">75.8%</strong> | Fake Probability: <strong id="verdict-prob" class="text-white">0.2417</strong>
+                            </div>
+                            <div id="verdict-threshold" class="text-[11px] text-slate-400 mt-1">
+                                Operating Rule: Standard Bayes Risk Threshold: 50.0%
+                            </div>
+                        </div>
+
+                        <!-- Breakdown Metric Bars -->
+                        <div class="space-y-3.5 mb-5">
+                            <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Model & Ensemble Probability Breakdown</h3>
+                            
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <!-- Xception -->
+                                <div class="bg-[#0b1120] border border-slate-800 rounded-lg p-3">
+                                    <div class="flex justify-between items-center text-xs mb-1">
+                                        <span class="font-medium text-slate-300">Legacy Xception (299×299)</span>
+                                        <span id="score-xc" class="font-mono font-bold text-sky-400">45.7% Fake</span>
+                                    </div>
+                                    <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                                        <div id="bar-xc" class="bg-sky-500 h-2 rounded-full transition-all duration-300" style="width: 45.7%"></div>
+                                    </div>
+                                </div>
+                                <!-- EfficientNet -->
+                                <div class="bg-[#0b1120] border border-slate-800 rounded-lg p-3">
+                                    <div class="flex justify-between items-center text-xs mb-1">
+                                        <span class="font-medium text-slate-300">EfficientNet-B4 (320×320)</span>
+                                        <span id="score-eff" class="font-mono font-bold text-sky-400">2.6% Fake</span>
+                                    </div>
+                                    <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                                        <div id="bar-eff" class="bg-sky-500 h-2 rounded-full transition-all duration-300" style="width: 2.6%"></div>
+                                    </div>
+                                </div>
+                                <!-- Probability Average -->
+                                <div class="bg-[#0b1120] border border-slate-800 rounded-lg p-3">
+                                    <div class="flex justify-between items-center text-xs mb-1">
+                                        <span class="font-medium text-emerald-400 font-bold">Probability Average Fusion (Paper Top)</span>
+                                        <span id="score-avg" class="font-mono font-bold text-emerald-400">24.2% Fake</span>
+                                    </div>
+                                    <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                                        <div id="bar-avg" class="bg-emerald-500 h-2 rounded-full transition-all duration-300" style="width: 24.2%"></div>
+                                    </div>
+                                </div>
+                                <!-- Logistic Regression -->
+                                <div class="bg-[#0b1120] border border-slate-800 rounded-lg p-3">
+                                    <div class="flex justify-between items-center text-xs mb-1">
+                                        <span class="font-medium text-purple-400 font-bold">Learned Logistic Regression</span>
+                                        <span id="score-lr" class="font-mono font-bold text-purple-400">30.0% Fake</span>
+                                    </div>
+                                    <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                                        <div id="bar-lr" class="bg-purple-500 h-2 rounded-full transition-all duration-300" style="width: 30.0%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Temporal Aggregation Note (Level 4) -->
+                        <div class="bg-[#0b1120] border border-slate-800 rounded-lg p-2.5 text-[11px] text-slate-400 flex items-start gap-2 mb-4">
+                            <i data-lucide="info" class="w-4 h-4 text-sky-400 flex-shrink-0 mt-0.5"></i>
+                            <span><strong>Temporal Pipeline Architecture:</strong> This interactive playground performs real-time sub-second frame-level evaluation ($K=1$, sub-150ms latency). In our benchmark protocol (Paper Table I), sequence-level predictions are computed by temporally aggregating $K=10$ uniform face crops across each video sequence to eliminate per-frame flicker.</span>
+                        </div>
+
+                        <!-- Grad-CAM Heatmap Checkbox & Viewer -->
+                        <div class="border-t border-cardBorder pt-4">
+                            <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-300">
+                                <input type="checkbox" id="chk-gradcam" onchange="runInference()" class="text-blue-600 rounded">
+                                🔍 Compute Real-Time Grad-CAM Visual Heatmaps
+                            </label>
+
+                            <div id="gradcam-box" class="hidden mt-3 grid grid-cols-2 gap-3">
+                                <div class="bg-[#0b1120] border border-slate-800 rounded-lg p-2.5 text-center">
+                                    <span class="text-[11px] font-semibold text-slate-400 block mb-1.5">Legacy Xception Grad-CAM (Seams)</span>
+                                    <img id="img-cam-xc" src="" alt="Xception CAM" class="w-full aspect-square object-cover rounded">
+                                    <span class="text-[10px] text-slate-500 mt-1 block">Localizes high-frequency boundary seams</span>
+                                </div>
+                                <div class="bg-[#0b1120] border border-slate-800 rounded-lg p-2.5 text-center">
+                                    <span class="text-[11px] font-semibold text-slate-400 block mb-1.5">EfficientNet-B4 Grad-CAM (Landmarks)</span>
+                                    <img id="img-cam-eff" src="" alt="EfficientNet CAM" class="w-full aspect-square object-cover rounded">
+                                    <span class="text-[10px] text-slate-500 mt-1 block">Localizes facial landmarks and textures</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Raw JSON Response Viewer (Level 1) -->
+                        <div class="border-t border-cardBorder pt-4">
+                            <details class="group bg-[#0b1120] border border-slate-800 rounded-lg p-3">
+                                <summary class="flex justify-between items-center cursor-pointer list-none text-xs font-semibold text-slate-300">
+                                    <span class="flex items-center gap-1.5 text-sky-400 font-mono">
+                                        <i data-lucide="code-2" class="w-3.5 h-3.5"></i> &lt;/&gt; View Raw JSON API Response (POST /api/predict)
+                                    </span>
+                                    <span class="text-slate-500 group-open:rotate-180 transition-transform text-xs">▼</span>
+                                </summary>
+                                <div class="pt-3">
+                                    <div class="flex justify-between items-center mb-1.5">
+                                        <span class="text-[11px] text-slate-500 font-mono">Clean API Payload:</span>
+                                        <button onclick="copyJsonResponse()" id="btn-copy-json" class="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-0.5 rounded transition flex items-center gap-1 font-mono">
+                                            <i data-lucide="copy" class="w-3 h-3"></i> Copy JSON
+                                        </button>
+                                    </div>
+                                    <pre id="json-response-box" class="bg-[#090d16] p-3 rounded text-[11px] text-slate-300 font-mono border border-slate-800 max-h-60 overflow-y-auto leading-relaxed select-all"></pre>
+                                </div>
+                            </details>
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- TAB 2: Research Benchmarks & Empirical Proofs -->
+        <!-- ================================================================= -->
+        <div id="tab2" class="tab-content hidden space-y-6">
+            <div>
+                <h2 class="text-xl font-bold text-white">DeepScan Empirical Benchmarks on FaceForensics++ (c23)</h2>
+                <p class="text-slate-400 text-sm mt-0.5">All reported values evaluated across $N = 698$ test video sequences with 2,000 paired-bootstrap resamples.</p>
+            </div>
+
+            <!-- 4 Metric Cards -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div class="metric-card">
+                    <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold block mb-1">In-Domain Top AUC</span>
+                    <span class="text-2xl md:text-3xl font-extrabold text-sky-400">0.989</span>
+                    <span class="text-[11px] text-slate-500 block mt-1">Average Fusion (95% CI: 0.981-0.994)</span>
+                </div>
+                <div class="metric-card">
+                    <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold block mb-1">Bootstrap Hypothesis</span>
+                    <span class="text-2xl md:text-3xl font-extrabold text-emerald-400">+0.0021</span>
+                    <span class="text-[11px] text-emerald-400 font-semibold block mt-1">p &lt; 0.05 SUPPORTED</span>
+                </div>
+                <div class="metric-card">
+                    <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold block mb-1">Generalization Transfer</span>
+                    <span class="text-2xl md:text-3xl font-extrabold text-amber-400">+4.7%</span>
+                    <span class="text-[11px] text-slate-500 block mt-1">EfficientNet over Xception on Held-Out</span>
+                </div>
+                <div class="metric-card">
+                    <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold block mb-1">Lowest Equal Error Rate</span>
+                    <span class="text-2xl md:text-3xl font-extrabold text-purple-400">0.044</span>
+                    <span class="text-[11px] text-slate-500 block mt-1">Overall EER (Probability Average)</span>
+                </div>
+            </div>
+
+            <!-- Table 1 -->
+            <div class="bg-cardBg border border-cardBorder rounded-xl p-5 shadow-lg space-y-3">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <i data-lucide="table" class="w-4 h-4 text-sky-400"></i> Table I: In-Domain Benchmark on FaceForensics++ (Video-Level with 95% Bootstrap CIs)
+                </h3>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs text-left">
+                        <thead class="bg-[#0b1120] text-slate-400 uppercase font-mono border-b border-cardBorder">
+                            <tr>
+                                <th class="p-2.5">Model / Method</th>
+                                <th class="p-2.5">Overall AUC (95% CI)</th>
+                                <th class="p-2.5">Overall EER</th>
+                                <th class="p-2.5">Deepfakes</th>
+                                <th class="p-2.5">Face2Face</th>
+                                <th class="p-2.5">FaceSwap</th>
+                                <th class="p-2.5">NeuralTextures</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-cardBorder font-mono text-slate-300">
+                            <tr><td class="p-2.5 font-sans font-medium text-slate-200">Legacy Xception</td><td class="p-2.5">0.985 (0.976, 0.992)</td><td class="p-2.5">0.059</td><td class="p-2.5">0.993</td><td class="p-2.5">0.993</td><td class="p-2.5">0.987</td><td class="p-2.5">0.966</td></tr>
+                            <tr><td class="p-2.5 font-sans font-medium text-slate-200">EfficientNet-B4</td><td class="p-2.5">0.983 (0.975, 0.991)</td><td class="p-2.5">0.056</td><td class="p-2.5">0.992</td><td class="p-2.5">0.991</td><td class="p-2.5">0.988</td><td class="p-2.5">0.963</td></tr>
+                            <tr class="bg-emerald-950/20 text-emerald-300 font-bold"><td class="p-2.5 font-sans">Probability Average Fusion</td><td class="p-2.5">0.989 (0.981, 0.994)</td><td class="p-2.5">0.044</td><td class="p-2.5">0.996</td><td class="p-2.5">0.996</td><td class="p-2.5">0.990</td><td class="p-2.5">0.971</td></tr>
+                            <tr><td class="p-2.5 font-sans font-medium text-slate-200">Learned Logistic Regression</td><td class="p-2.5">0.987 (0.979, 0.993)</td><td class="p-2.5">0.049</td><td class="p-2.5">0.995</td><td class="p-2.5">0.995</td><td class="p-2.5">0.989</td><td class="p-2.5">0.968</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="bg-sky-950/30 border border-sky-800/50 p-3 rounded-lg text-xs text-sky-300">
+                    🔬 <strong>Statistical Significance:</strong> Paired non-parametric bootstrapping ($B = 2,000$) confirms ensemble superiority over single models ($\Delta\text{AUC} = +0.0021$, 95% CI: $[+0.0001, +0.0045]$, $p < 0.05$).
+                </div>
+            </div>
+
+            <!-- Table 2 & Table 3 Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Table 2 -->
+                <div class="bg-cardBg border border-cardBorder rounded-xl p-5 shadow-lg space-y-3">
+                    <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                        <i data-lucide="shield-alert" class="w-4 h-4 text-amber-400"></i> Table II: LOCO Generalization Folds (Video AUC)
+                    </h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs text-left font-mono">
+                            <thead class="bg-[#0b1120] text-slate-400 uppercase border-b border-cardBorder">
+                                <tr>
+                                    <th class="p-2">Held-Out Fold</th>
+                                    <th class="p-2">Xception</th>
+                                    <th class="p-2">EfficientNet</th>
+                                    <th class="p-2">Avg Fusion</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-cardBorder text-slate-300">
+                                <tr><td class="p-2 font-sans font-medium">NeuralTextures</td><td class="p-2">0.645</td><td class="p-2">0.734</td><td class="p-2 font-bold text-emerald-400">0.738</td></tr>
+                                <tr><td class="p-2 font-sans font-medium">Deepfakes</td><td class="p-2">0.916</td><td class="p-2">0.921</td><td class="p-2 font-bold text-emerald-400">0.938</td></tr>
+                                <tr><td class="p-2 font-sans font-medium">FaceSwap</td><td class="p-2 text-rose-400">0.414</td><td class="p-2 text-rose-400">0.477</td><td class="p-2 text-rose-400">0.456</td></tr>
+                                <tr><td class="p-2 font-sans font-medium">Face2Face</td><td class="p-2">0.768</td><td class="p-2">0.803</td><td class="p-2 font-bold text-emerald-400">0.805</td></tr>
+                                <tr class="bg-slate-800/40 font-bold"><td class="p-2 font-sans text-sky-400">MEAN OVER FOLDS</td><td class="p-2">0.686</td><td class="p-2 text-amber-300">0.733 (+4.7%)</td><td class="p-2 text-emerald-400">0.734</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Table 3 -->
+                <div class="bg-cardBg border border-cardBorder rounded-xl p-5 shadow-lg space-y-3">
+                    <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                        <i data-lucide="sliders" class="w-4 h-4 text-purple-400"></i> Table III: Robustness Degradation (Video AUC)
+                    </h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs text-left font-mono">
+                            <thead class="bg-[#0b1120] text-slate-400 uppercase border-b border-cardBorder">
+                                <tr>
+                                    <th class="p-2">Condition</th>
+                                    <th class="p-2">Xception</th>
+                                    <th class="p-2">EfficientNet</th>
+                                    <th class="p-2">Avg Fusion</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-cardBorder text-slate-300">
+                                <tr><td class="p-2 font-sans font-medium">Clean (No noise)</td><td class="p-2">0.507</td><td class="p-2">0.483</td><td class="p-2">0.483</td></tr>
+                                <tr><td class="p-2 font-sans font-medium">JPEG Q50</td><td class="p-2">0.504</td><td class="p-2">0.485</td><td class="p-2">0.485</td></tr>
+                                <tr><td class="p-2 font-sans font-medium">JPEG Q30 (Heavy)</td><td class="p-2">0.501</td><td class="p-2">0.486</td><td class="p-2">0.487</td></tr>
+                                <tr><td class="p-2 font-sans font-medium">Gaussian Blur σ=2</td><td class="p-2">0.504</td><td class="p-2">0.487</td><td class="p-2">0.488</td></tr>
+                                <tr><td class="p-2 font-sans font-medium">Noise σ=0.05</td><td class="p-2">0.508</td><td class="p-2">0.488</td><td class="p-2">0.488</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- TAB 3: Publication Figures (300 DPI Vector) -->
+        <!-- ================================================================= -->
+        <div id="tab3" class="tab-content hidden space-y-6">
+            <div>
+                <h2 class="text-xl font-bold text-white">High-Resolution Publication Figures (300 DPI)</h2>
+                <p class="text-slate-400 text-sm mt-0.5">These figures are embedded directly into the submitted IEEE conference paper.</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- Fig 1 -->
+                <div class="bg-cardBg border border-cardBorder rounded-xl p-4 shadow-lg flex flex-col justify-between">
+                    <div>
+                        <h3 class="text-xs font-bold text-sky-400 mb-2">Figure 1: In-Domain Benchmark & CIs</h3>
+                        <div class="bg-[#0b1120] rounded-lg overflow-hidden border border-slate-800 aspect-[4/3] flex items-center justify-center">
+                            <img src="/static/fig_main_benchmark.png" alt="Figure 1" class="w-full h-full object-contain">
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-2">ROC curves and 95% bootstrap confidence intervals on FaceForensics++.</p>
+                </div>
+                <!-- Fig 2 -->
+                <div class="bg-cardBg border border-cardBorder rounded-xl p-4 shadow-lg flex flex-col justify-between">
+                    <div>
+                        <h3 class="text-xs font-bold text-amber-400 mb-2">Figure 2: Cross-Manipulation Transfer Gap</h3>
+                        <div class="bg-[#0b1120] rounded-lg overflow-hidden border border-slate-800 aspect-[4/3] flex items-center justify-center">
+                            <img src="/static/fig_holdout_generalization.png" alt="Figure 2" class="w-full h-full object-contain">
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-2">Leave-One-Manipulation-Out (LOCO) generalization transfer across 4 unseen families.</p>
+                </div>
+                <!-- Fig 3 -->
+                <div class="bg-cardBg border border-cardBorder rounded-xl p-4 shadow-lg flex flex-col justify-between">
+                    <div>
+                        <h3 class="text-xs font-bold text-purple-400 mb-2">Figure 3: Robustness Degradation Curves</h3>
+                        <div class="bg-[#0b1120] rounded-lg overflow-hidden border border-slate-800 aspect-[4/3] flex items-center justify-center">
+                            <img src="/static/fig_robustness_curves.png" alt="Figure 3" class="w-full h-full object-contain">
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-2">Degradation curves across 9 visual perturbations spanning JPEG, blur, noise, and scaling.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- TAB 4: IEEE Paper & Defense Q&A -->
+        <!-- ================================================================= -->
+        <div id="tab4" class="tab-content hidden space-y-6">
+            <div>
+                <h2 class="text-xl font-bold text-white">IEEE Conference Paper & Research Artifacts</h2>
+                <p class="text-slate-400 text-sm mt-0.5">Download ready-to-compile LaTeX source, technical report, and examiner defense notes.</p>
+            </div>
+
+            <!-- Download Buttons Row -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <a href="/api/download/paper" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-xl flex items-center justify-center gap-2 shadow-lg transition">
+                    <i data-lucide="package" class="w-5 h-5"></i> Download IEEE LaTeX Package (.zip)
+                </a>
+                <a href="/api/download/report" class="bg-slate-800 hover:bg-slate-700 text-white font-semibold py-3 px-4 rounded-xl flex items-center justify-center gap-2 border border-slate-700 shadow-lg transition">
+                    <i data-lucide="file-text" class="w-5 h-5"></i> Download Full Report (.md)
+                </a>
+                <a href="/api/download/summary" class="bg-slate-800 hover:bg-slate-700 text-white font-semibold py-3 px-4 rounded-xl flex items-center justify-center gap-2 border border-slate-700 shadow-lg transition">
+                    <i data-lucide="database" class="w-5 h-5"></i> Download Summary Metrics (.json)
+                </a>
+            </div>
+
+            <!-- College Project Submission File (AITD / AKTU B.Tech Major Project) -->
+            <div class="bg-gradient-to-r from-blue-950/70 via-slate-900 to-indigo-950/70 border border-blue-800/80 rounded-xl p-5 shadow-xl space-y-3">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-bold bg-emerald-950 text-emerald-400 border border-emerald-800 uppercase tracking-wider">
+                            University Submission Ready • AKTU / AITD Format
+                        </span>
+                        <h3 class="text-base font-bold text-white mt-1.5 flex items-center gap-2">
+                            🎓 Official B.Tech Major Project Report File (Session 2026–27)
+                        </h3>
+                        <p class="text-xs text-slate-300 mt-0.5 leading-relaxed">
+                            Formatted strictly to <strong>Dr. Ambedkar Institute of Technology for Divyangjan, Kanpur</strong> & <strong>Dr. A.P.J. Abdul Kalam Technical University (AKTU)</strong> guidelines. Includes official university cover page, supervisor certificates, student declaration, 7 complete academic chapters, embedded 300-DPI publication figures, empirical benchmark tables, and viva-voce defense cheatsheet.
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2.5 flex-shrink-0">
+                        <a href="/api/download/college-report-docx" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs py-2.5 px-4 rounded-lg flex items-center gap-2 shadow-lg transition">
+                            <i data-lucide="file-down" class="w-4 h-4"></i> Download Word File (.docx)
+                        </a>
+                        <a href="/report" target="_blank" class="bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs py-2.5 px-4 rounded-lg flex items-center gap-2 shadow-lg transition">
+                            <i data-lucide="printer" class="w-4 h-4"></i> View & Print (PDF)
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CSE Department Specific Mini-Project Report (HOD Mr. Srinath Dwivedi Format) -->
+            <div class="bg-gradient-to-r from-emerald-950/70 via-slate-900 to-teal-950/70 border border-emerald-700/80 rounded-xl p-5 shadow-xl space-y-3">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-bold bg-blue-950 text-sky-400 border border-blue-800 uppercase tracking-wider">
+                            CSE Department Format • Dr. AITD Kanpur
+                        </span>
+                        <h3 class="text-base font-bold text-white mt-1.5 flex items-center gap-2">
+                            🏛️ Official CSE Mini-Project Report (Guidance: Mr. Srinath Dwivedi)
+                        </h3>
+                        <p class="text-xs text-slate-300 mt-0.5 leading-relaxed">
+                            Formatted strictly to the departmental guideline: <strong>Top 1", Left 1.25", Bottom 1", Right 1"</strong>, Times New Roman 12pt, 1.5 spacing, Sections 14pt (CAPITAL), Subsections 12pt (Title Case). Includes exact <strong>Certificate of Approval</strong>, <strong>Candidate Declaration (Jan 2025–June 2025)</strong>, and <strong>Acknowledgement</strong>.
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2.5 flex-shrink-0">
+                        <a href="/api/download/mini-report-docx" class="bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs py-2.5 px-4 rounded-lg flex items-center gap-2 shadow-lg transition">
+                            <i data-lucide="file-check" class="w-4 h-4"></i> Download CSE Report (.docx)
+                        </a>
+                        <a href="/mini-report" target="_blank" class="bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs py-2.5 px-4 rounded-lg flex items-center gap-2 shadow-lg transition">
+                            <i data-lucide="external-link" class="w-4 h-4"></i> View & Print CSE (PDF)
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2-Minute Evaluator Presentation & Defense Talking Points -->
+            <div class="bg-cardBg border border-cardBorder rounded-xl p-5 shadow-lg space-y-4">
+                <h3 class="text-base font-bold text-amber-400 flex items-center gap-2">
+                    <i data-lucide="mic" class="w-4 h-4"></i> 🎙️ 2-Minute IEEE Evaluator Elevator Pitch & Q&A Defense Guide
+                </h3>
+                <div class="space-y-3 text-xs text-slate-300 leading-relaxed">
+                    <div class="bg-[#0b1120] p-3 rounded-lg border border-slate-800">
+                        <strong class="text-sky-400 block mb-1">1. Research Motivation & Hook:</strong>
+                        "Existing deepfake forensics reports point metrics (e.g. 99% AUC) without statistical significance testing. Detectors also experience catastrophic collapse on unseen manipulation algorithms and real-world social media compression."
+                    </div>
+                    <div class="bg-[#0b1120] p-3 rounded-lg border border-slate-800">
+                        <strong class="text-purple-400 block mb-1">2. Architectural Synergy & Statistical Proof:</strong>
+                        "DeepScan couples <strong>Legacy Xception</strong> (spatial frequency boundary specialist) with <strong>EfficientNet-B4</strong> (deep facial landmark/texture specialist). Using 2,000 paired-bootstrap iterations, we prove that ensemble fusion provides statistically significant improvement over the best single model ($\Delta\text{AUC} = +0.0021$, $p < 0.05$)."
+                    </div>
+                    <div class="bg-[#0b1120] p-3 rounded-lg border border-slate-800">
+                        <strong class="text-amber-400 block mb-1">3. Key Generalization Findings:</strong>
+                        "In our Leave-One-Manipulation-Out (LOCO) study, EfficientNet-B4 transferred +4.7% better on unseen methods. However, both models collapsed on FaceSwap (AUC ~0.45) due to 3D mesh rendering discrepancies versus autoencoders."
+                    </div>
+                    <div class="bg-[#0b1120] p-3 rounded-lg border border-slate-800">
+                        <strong class="text-emerald-400 block mb-1">4. Examiner Defense Q&A:</strong>
+                        <p class="mt-1"><strong>Q1: Why does a stick figure show 'Real' on raw models?</strong><br>
+                        <strong>Ans:</strong> 'Deepfake detectors are binary classifiers trained to find face-swap seams. Non-face inputs have zero face-swap seams, so unguided models interpret the absence of tampering as unmanipulated. We solved this with an automated <strong>Forensic Face Gatekeeper</strong> that validates facial geometry before inference.'</p>
+                        <p class="mt-2.5 pt-2.5 border-t border-slate-800/80"><strong>Q2: Why does the live playground evaluate single frames ($K=1$) while the benchmark uses $K=10$ frames?</strong><br>
+                        <strong>Ans:</strong> 'The benchmark protocol (Table I) evaluates video-level forensic integrity by temporally aggregating $K=10$ uniformly sampled face crops across each video sequence for $N=698$ test videos ($2,000$ paired bootstraps). In production deployment and live web demonstrations, sub-second responsiveness is essential; hence the live inference engine processes individual face crops ($K=1$) in sub-150ms while retaining the exact same dual-backbone ensemble decision boundary ($P_{\text{avg}} \ge 0.50$).'</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BibTeX Box -->
+            <div class="bg-cardBg border border-cardBorder rounded-xl p-5 shadow-lg space-y-2">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">BibTeX Citation</h3>
+                <pre class="bg-[#0b1120] p-3 rounded-lg text-xs text-slate-300 border border-slate-800 overflow-x-auto">@inproceedings{verma2026deepscan,
+  title={DeepScan: Cross-Architecture Ensemble Fusion and Generalization Benchmarks for Deepfake Detection},
+  author={Verma, Adarsh},
+  booktitle={IEEE Conference Proceedings},
+  year={2026}
+}</pre>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Footer -->
+    <footer class="border-t border-cardBorder py-4 text-center text-xs text-slate-500 bg-[#090d16]">
+        DeepScan Framework © 2026 Adarsh Verma • Pure FastAPI + Uvicorn Production Architecture
+    </footer>
+
+    <!-- Client-Side JavaScript Application Logic -->
+    <script>
+        lucide.createIcons();
+
+        let currentInputMode = 'benchmark';
+        let uploadedFileObject = null;
+        let lastRawJsonResponse = null;
+
+        function copyJsonResponse() {
+            if (!lastRawJsonResponse) return;
+            navigator.clipboard.writeText(JSON.stringify(lastRawJsonResponse, null, 2)).then(() => {
+                const btn = document.getElementById('btn-copy-json');
+                const orig = btn.innerHTML;
+                btn.innerHTML = '<span class="text-emerald-400 font-bold">✓ Copied!</span>';
+                setTimeout(() => {
+                    btn.innerHTML = orig;
+                    lucide.createIcons();
+                }, 2000);
+            });
+        }
+
+        function triggerKaTeX() {
+            if (window.renderMathInElement) {
+                try {
+                    renderMathInElement(document.body, {
+                        delimiters: [
+                            {left: '$$', right: '$$', display: true},
+                            {left: '$', right: '$', display: false}
+                        ],
+                        throwOnError: false
+                    });
+                } catch (e) {
+                    console.debug("KaTeX render:", e);
+                }
+            }
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.querySelectorAll('.tab-btn').forEach(el => {
+                el.classList.remove('active-tab', 'text-white');
+                el.classList.add('text-slate-400');
+            });
+            document.getElementById(tabId).classList.remove('hidden');
+            const activeBtn = document.getElementById('btn-' + tabId);
+            activeBtn.classList.add('active-tab', 'text-white');
+            activeBtn.classList.remove('text-slate-400');
+            lucide.createIcons();
+            triggerKaTeX();
+        }
+
+        function toggleInputMode(mode) {
+            currentInputMode = mode;
+            if (mode === 'benchmark') {
+                document.getElementById('benchmark-selector-box').classList.remove('hidden');
+                document.getElementById('custom-upload-box').classList.add('hidden');
+            } else {
+                document.getElementById('benchmark-selector-box').classList.add('hidden');
+                document.getElementById('custom-upload-box').classList.remove('hidden');
+            }
+            runInference();
+        }
+
+        // Drag and drop handlers
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('border-sky-500', 'bg-slate-800/50');
+        });
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('border-sky-500', 'bg-slate-800/50');
+        });
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-sky-500', 'bg-slate-800/50');
+            if (e.dataTransfer.files.length > 0) {
+                uploadedFileObject = e.dataTransfer.files[0];
+                handleFileSelected();
+            }
+        });
+
+        function handleFileUpload(e) {
+            if (e.target.files.length > 0) {
+                uploadedFileObject = e.target.files[0];
+                handleFileSelected();
+            }
+        }
+
+        function handleFileSelected() {
+            if (!uploadedFileObject) return;
+            document.getElementById('upload-status').innerHTML = `
+                <span class="text-sky-400 font-medium">Selected: ${uploadedFileObject.name} (${Math.round(uploadedFileObject.size/1024)} KB)</span>
+            `;
+            runInference();
+        }
+
+        function updatePertControls() {
+            const p = document.getElementById('pert-type').value;
+            document.getElementById('slider-jpeg').classList.add('hidden');
+            document.getElementById('slider-blur').classList.add('hidden');
+            document.getElementById('slider-noise').classList.add('hidden');
+            document.getElementById('slider-downscale').classList.add('hidden');
+
+            if (p.includes('JPEG')) document.getElementById('slider-jpeg').classList.remove('hidden');
+            if (p.includes('Blur')) document.getElementById('slider-blur').classList.remove('hidden');
+            if (p.includes('Noise')) document.getElementById('slider-noise').classList.remove('hidden');
+            if (p.includes('Downscale')) document.getElementById('slider-downscale').classList.remove('hidden');
+        }
+
+        async function runInference() {
+            const overlay = document.getElementById('loading-overlay');
+            overlay.classList.remove('hidden');
+
+            const formData = new FormData();
+            formData.append('decision_rule', document.getElementById('decision-rule').value);
+            formData.append('pert_type', document.getElementById('pert-type').value);
+            formData.append('jpeg_q', document.getElementById('param-jpeg').value);
+            formData.append('blur_sigma', document.getElementById('param-blur').value);
+            formData.append('noise_std', document.getElementById('param-noise').value);
+            formData.append('down_factor', document.getElementById('param-down').value);
+            formData.append('force_ood', document.getElementById('force-ood').checked);
+            formData.append('compute_cam', document.getElementById('chk-gradcam').checked);
+
+            if (currentInputMode === 'benchmark') {
+                formData.append('benchmark_sample', document.getElementById('benchmark-sample').value);
+            } else if (uploadedFileObject) {
+                formData.append('file', uploadedFileObject);
+            }
+
+            try {
+                const res = await fetch('/api/predict', {
+                    method: 'POST',
+                    body: formData,
+                });
+                const data = await res.json();
+                renderResults(data);
+            } catch (err) {
+                console.error("Inference Error:", err);
+            } finally {
+                overlay.classList.add('hidden');
+            }
+        }
+
+        function renderResults(data) {
+            const gatekeeper = document.getElementById('gatekeeper-alert');
+            const verdictCard = document.getElementById('verdict-card');
+            const forceOODBox = document.getElementById('force-ood-container');
+
+            if (data.status === 'NO_HUMAN_FACE_DETECTED') {
+                gatekeeper.classList.remove('hidden');
+                verdictCard.classList.add('hidden');
+                forceOODBox.classList.remove('hidden');
+                document.getElementById('img-original').src = data.original_image;
+                document.getElementById('img-active').src = data.original_image;
+                document.getElementById('lbl-active-img').innerText = 'Input: No Face';
+
+                // Display gatekeeper response in raw JSON box
+                const cleanData = JSON.parse(JSON.stringify(data));
+                if (cleanData.original_image) cleanData.original_image = '[data:image/jpeg;base64,...]';
+                lastRawJsonResponse = cleanData;
+                const jsonBox = document.getElementById('json-response-box');
+                if (jsonBox) jsonBox.innerText = JSON.stringify(cleanData, null, 2);
+                lucide.createIcons();
+                return;
+            }
+
+            // Valid inference result
+            gatekeeper.classList.add('hidden');
+            verdictCard.classList.remove('hidden');
+            if (data.is_ood) {
+                forceOODBox.classList.remove('hidden');
+            } else {
+                forceOODBox.classList.add('hidden');
+            }
+
+            // Latency Badge (Level 2)
+            if (data.latency_ms !== undefined) {
+                const latEl = document.getElementById('latency-val');
+                if (latEl) latEl.innerText = data.latency_ms + ' ms';
+            }
+
+            // Images
+            document.getElementById('img-original').src = data.images.original;
+            document.getElementById('img-active').src = data.images.processed;
+            document.getElementById('lbl-active-img').innerText = 'Active: ' + document.getElementById('pert-type').value;
+
+            // Verdict Card
+            const vText = document.getElementById('verdict-text');
+            vText.innerText = data.verdict;
+            vText.style.color = data.verdict_color;
+            verdictCard.style.borderColor = data.verdict_color;
+
+            document.getElementById('verdict-rule-title').innerText = data.rule_name;
+            document.getElementById('verdict-conf').innerText = data.confidence_pct + '%';
+            document.getElementById('verdict-prob').innerText = data.active_score.toFixed(4);
+            document.getElementById('verdict-threshold').innerText = 'Operating Rule: ' + data.operating_rule;
+
+            // Breakdown
+            document.getElementById('score-xc').innerText = data.breakdown.legacy_xception.prob_pct + '% Fake';
+            document.getElementById('bar-xc').style.width = data.breakdown.legacy_xception.prob_pct + '%';
+
+            document.getElementById('score-eff').innerText = data.breakdown.efficientnet_b4.prob_pct + '% Fake';
+            document.getElementById('bar-eff').style.width = data.breakdown.efficientnet_b4.prob_pct + '%';
+
+            document.getElementById('score-avg').innerText = data.breakdown.probability_average.prob_pct + '% Fake';
+            document.getElementById('bar-avg').style.width = data.breakdown.probability_average.prob_pct + '%';
+
+            document.getElementById('score-lr').innerText = data.breakdown.logistic_regression.prob_pct + '% Fake';
+            document.getElementById('bar-lr').style.width = data.breakdown.logistic_regression.prob_pct + '%';
+
+            // Grad-CAM Heatmaps
+            const camBox = document.getElementById('gradcam-box');
+            if (document.getElementById('chk-gradcam').checked && data.images.cam_xc) {
+                camBox.classList.remove('hidden');
+                document.getElementById('img-cam-xc').src = data.images.cam_xc;
+                document.getElementById('img-cam-eff').src = data.images.cam_eff;
+            } else {
+                camBox.classList.add('hidden');
+            }
+
+            // Raw JSON Viewer (Level 1)
+            const cleanData = JSON.parse(JSON.stringify(data));
+            if (cleanData.images) {
+                for (const k in cleanData.images) {
+                    if (cleanData.images[k]) {
+                        cleanData.images[k] = `[data:image/jpeg;base64,... (${Math.round(cleanData.images[k].length / 1024)} KB)]`;
+                    }
+                }
+            }
+            if (cleanData.original_image) {
+                cleanData.original_image = `[data:image/jpeg;base64,...]`;
+            }
+            lastRawJsonResponse = cleanData;
+            const jsonBox = document.getElementById('json-response-box');
+            if (jsonBox) {
+                jsonBox.innerText = JSON.stringify(cleanData, null, 2);
+            }
+            lucide.createIcons();
+        }
+
+        // Initialize on load
+        window.addEventListener('DOMContentLoaded', () => {
+            runInference();
+            setTimeout(triggerKaTeX, 300);
+        });
+        window.addEventListener('load', () => {
+            triggerKaTeX();
+        });
+    </script>
+</body>
+</html>
