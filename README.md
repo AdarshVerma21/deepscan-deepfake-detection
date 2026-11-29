@@ -127,6 +127,15 @@ python scripts/train.py --model legacy_xception --ffpp-dir data/ffpp_faces --epo
    python scripts/make_figures.py
    ```
 
+### Interactive FastAPI Forensic Dashboard & REST API
+Launch the production web portal with real-time Grad-CAM, stress-testing, and raw JSON inspection:
+```bash
+uvicorn fastapi_app:app --host 0.0.0.0 --port 8000
+```
+- Open [http://localhost:8000](http://localhost:8000) in your browser.
+- Interactive OpenAPI Swagger documentation available at [http://localhost:8000/docs](http://localhost:8000/docs).
+- Printable B.Tech project report available at [http://localhost:8000/mini-report](http://localhost:8000/mini-report).
+
 ### Explainability (Grad-CAM)
 Generate class activation maps comparing pristine real vs. manipulated faces:
 ```bash
