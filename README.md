@@ -8,15 +8,15 @@ End-to-end deepfake detection, calibrated dual-backbone ensembling, cross-manipu
 
 ```mermaid
 flowchart LR
-    A["FF++ c23 Videos"] --> B["MediaPipe Face Extraction (scripts/extract_faces.py)"]
-    B --> C["Video-Level Splits & Transforms (src/data/)"]
-    C --> D["legacy_xception (299x299)"]
-    C --> E["efficientnet_b4 (380x380)"]
-    D --> F["Calibrated Score Fusion (src/models/fusion.py)"]
-    E --> F
-    F --> G["Bootstrap & LOCO Benchmarks (src/eval/, scripts/)"]
-    F --> H["Grad-CAM Heatmaps (pytorch-grad-cam)"]
-    F --> I["FastAPI Portal & Streamlit Demo (fastapi_app.py / app.py)"]
+A["FF++ c23 Videos"] --> B["MediaPipe Face Extraction (scripts/extract_faces.py)"]
+B --> C["Video-Level Splits & Transforms (src/data/)"]
+C --> D["legacy_xception (299x299)"]
+C --> E["efficientnet_b4 (380x380)"]
+D --> F["Calibrated Score Fusion (src/models/fusion.py)"]
+E --> F
+F --> G["Bootstrap & LOCO Benchmarks (src/eval/, scripts/)"]
+F --> H["Grad-CAM Heatmaps (pytorch-grad-cam)"]
+F --> I["FastAPI Portal & Streamlit Demo (fastapi_app.py / app.py)"]
 ```
 
 ---
@@ -37,14 +37,14 @@ All metrics are evaluated on the official FaceForensics++ (FF++ c23) test split 
 
 ### In-Domain Performance Summary
 
-| Model / Ensemble | Accuracy | F1-Score | AUC (95% CI) | EER (95% CI) | Inference Latency |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `legacy_xception` (299x299) | [TBD] | [TBD] | 0.985 (0.976, 0.992) | 0.059 (0.034, 0.079) | [TBD] |
-| `efficientnet_b4` (380x380) | [TBD] | [TBD] | 0.983 (0.975, 0.991) | 0.056 (0.036, 0.077) | [TBD] |
-| **Probability Average Fusion** | [TBD] | [TBD] | **0.989** (0.981, 0.994) | **0.044** (0.028, 0.063) | [TBD] |
-| **Learned Logistic Regression** | [TBD] | [TBD] | 0.987 (0.979, 0.993) | 0.049 (0.029, 0.072) | [TBD] |
+| Model / Ensemble | Overall AUC (95% CI) | Overall EER (95% CI) |
+| :--- | :---: | :---: |
+| Legacy Xception (`legacy_xception`, 299x299) | 0.985 (0.976, 0.992) | 0.059 (0.034, 0.079) |
+| EfficientNet-B4 (`efficientnet_b4`, 380x380) | 0.983 (0.975, 0.991) | 0.056 (0.036, 0.077) |
+| **Probability Average Fusion** | **0.989** (0.981, 0.994) | **0.044** (0.028, 0.063) |
+| **Learned Logistic Regression** | 0.987 (0.979, 0.993) | 0.049 (0.029, 0.072) |
 
-- **Statistical Significance:** Paired bootstrap testing between Learned Fusion and `legacy_xception` yields $\Delta\text{AUC} = +0.0021$ (95% CI $[+0.0001, +0.0045]$, 98.35% bootstrap win rate).
+- **Paired Bootstrap Hypothesis Testing:** Paired bootstrap testing between Learned Fusion and `legacy_xception` yields $\Delta\text{AUC} = +0.0021$ (95% CI: $[+0.0001, +0.0045]$, 98.35% bootstrap replicates, $p < 0.05$).
 
 ### Per-Manipulation & Cross-Manipulation (LOCO) AUC
 
@@ -77,7 +77,7 @@ pip install fastapi uvicorn streamlit python-multipart
 uvicorn fastapi_app:app --host 0.0.0.0 --port 8000
 ```
 
-  Open `http://localhost:8000` (dashboard), `http://localhost:8000/docs` (OpenAPI Swagger), or `http://localhost:8000/mini-report` (printable report).
+Open `http://localhost:8000` (dashboard), `http://localhost:8000/docs` (OpenAPI Swagger), or `http://localhost:8000/mini-report` (printable report).
 
 - **Streamlit Research Demo:**
 
