@@ -1,5 +1,7 @@
 # DeepScan: Deepfake Detection & Generalization Framework
 
+[![CI](https://github.com/AdarshVerma21/deepscan-deepfake-detection/actions/workflows/ci.yml/badge.svg)](https://github.com/AdarshVerma21/deepscan-deepfake-detection/actions/workflows/ci.yml)
+
 End-to-end deepfake detection, calibrated dual-backbone ensembling, cross-manipulation benchmarking, and Grad-CAM explainability built on FaceForensics++ (FF++ c23).
 
 ---
